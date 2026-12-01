@@ -18,9 +18,9 @@
       <div class="card-body bg-light">
         <label for="clientId" class="form-label fw-bold text-primary">Buscar Cliente / Auditado</label>
         <select id="clientId" class="form-select form-select-lg" formControlName="clientId" (change)="onClientChange($event)">
-          <option value="" disabled selected>-- Seleccione un cliente --</option>
+          <option value="" disabled selected>-- Seleccione un cliente asignado --</option>
           <option *ngFor="let c of clients" [value]="c.id">
-            {{ c.name }} (Crédito: {{ c.creditNumber || 'N/A' }})
+            {{ c.clientName }} (N° Cliente: {{ c.clientNumber }})
           </option>
         </select>
       </div>
@@ -35,15 +35,15 @@
         <div class="row g-3">
           <div class="col-md-4">
             <label class="text-muted small">Despacho</label>
-            <div class="fw-semibold">{{ selectedClient.despacho || 'N/A' }}</div>
+            <div class="fw-semibold">{{ selectedClient.officeName || 'N/A' }}</div>
           </div>
           <div class="col-md-4">
             <label class="text-muted small">Portafolio</label>
-            <div class="fw-semibold">{{ selectedClient.portfolio || 'N/A' }}</div>
+            <div class="fw-semibold">{{ selectedClient.portfolioCode || 'N/A' }}</div>
           </div>
           <div class="col-md-4">
             <label class="text-muted small">N° Crédito / Cliente</label>
-            <div class="fw-semibold">{{ selectedClient.creditNumber || selectedClient.clientId || selectedClient.id }}</div>
+            <div class="fw-semibold">{{ selectedClient.clientNumber || selectedClient.clientId || selectedClient.id }}</div>
           </div>
 
           <!-- Domicilio mostrado como información de solo lectura -->

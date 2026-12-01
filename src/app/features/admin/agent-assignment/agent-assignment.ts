@@ -1,8 +1,9 @@
-import { Component } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { VisitService } from '../../../core/services/visit/visit';
+import { ClientCaseService } from '../../../core/services/client-case/client-case.service';
+import { ClientCase } from '../../../core/models/client-case.model';
 
 @Component({
   selector: 'app-agent-assignment',
@@ -10,117 +11,118 @@ import { VisitService } from '../../../core/services/visit/visit';
   imports: [CommonModule, FormsModule],
   templateUrl: './agent-assignment.html'
 })
-export class AgentAssignment {
+export class AgentAssignment implements OnInit {
+  private clientCaseService = inject(ClientCaseService);
+  private router = inject(Router);
+
   selectedFile: File | null = null;
-  parsedClients: any[] = [];
-  isProcessing = false;
+  unassignedCases: ClientCase[] = [];
+  selectedCaseIds: Set<number> = new Set<number>();
+  targetUserId: number | null = null;
+
+  isImporting = false;
+  isAssigning = false;
+  isLoadingCases = false;
   successMessage = '';
   errorMessage = '';
+  importErrors: any[] = [];
 
-  constructor(private visitService: VisitService, private router: Router) {}
-
-  onFileSelected(event: any) {
-    const file = event.target.files[0];
-    if (file && file.name.endsWith('.csv')) {
-      this.selectedFile = file;
-      this.leerCSV(file);
-      this.errorMessage = '';
-    } else {
-      this.errorMessage = 'Por favor selecciona un archivo con formato .csv válido.';
-      this.selectedFile = null;
-      this.parsedClients = [];
-    }
+  ngOnInit() {
+    this.cargarCasosSinAsignar();
   }
 
-  leerCSV(file: File) {
-    const reader = new FileReader();
-    reader.onload = (e: any) => {
-      const text = e.target.result;
-      this.procesarContenidoCSV(text);
-    };
-    reader.readAsText(file);
-  }
-
-  procesarContenidoCSV(csvText: string) {
-    const lines = csvText.split('\n').map(line => line.trim()).filter(line => line.length > 0);
-    if (lines.length < 2) {
-      this.errorMessage = 'El archivo CSV está vacío o no contiene filas de datos.';
-      return;
-    }
-
-    const headers = lines[0].split(',').map(h => h.trim());
-    const clients: any[] = [];
-
-    for (let i = 1; i < lines.length; i++) {
-      const values = lines[i].split(',').map(v => v.trim());
-      
-      // Validamos que la fila tenga la misma cantidad de columnas que los encabezados
-      if (values.length === headers.length) {
-        const row: any = {};
-        headers.forEach((header, index) => {
-          row[header] = values[index];
-        });
-
-        // Construcción de la estructura DTO incluyendo el agentId desde el CSV (idAgent)
-        clients.push({
-          agentId: Number(row.idAgent),
-          creditNumber: row.creditNumber,
-          name: row.clientName,
-          despacho: row.despacho,
-          portfolio: row.portfolio,
-          addresses: [
-            {
-              id: Date.now() + i,
-              street: row.street,
-              number: row.number,
-              neighborhood: row.neighborhood,
-              city: row.city,
-              state: row.state,
-              zipCode: row.zipCode
-            }
-          ]
-        });
+  cargarCasosSinAsignar() {
+    this.isLoadingCases = true;
+    this.clientCaseService.getUnassignedClientCases().subscribe({
+      next: (cases) => {
+        this.unassignedCases = cases;
+        this.selectedCaseIds.clear();
+        this.isLoadingCases = false;
+      },
+      error: (err) => {
+        console.error('Error al cargar casos sin asignar:', err);
+        this.isLoadingCases = false;
       }
-    }
-
-    this.parsedClients = clients;
-  }
-
-  onSubmitAssignment() {
-    if (this.parsedClients.length === 0) {
-      this.errorMessage = 'Debes cargar un archivo CSV con datos válidos.';
-      return;
-    }
-
-    this.isProcessing = true;
-    let guardados = 0;
-
-    this.parsedClients.forEach(client => {
-      // El client.agentId ya viene inyectado desde la lectura del CSV
-      this.visitService.assignClientWithAuditData(client).subscribe({
-        next: () => {
-          guardados++;
-          if (guardados === this.parsedClients.length) {
-            this.isProcessing = false;
-            this.successMessage = `¡Se asignaron exitosamente ${guardados} cliente(s) a sus respectivos agentes!`;
-            this.resetForm();
-          }
-        },
-        error: (err) => {
-          console.error('Error al guardar cliente:', err);
-          this.isProcessing = false;
-          this.errorMessage = 'Error al registrar los clientes en el sistema.';
-        }
-      });
     });
   }
 
-  resetForm() {
-    this.selectedFile = null;
-    this.parsedClients = [];
-    // Resetea el input de tipo archivo si es necesario desde la vista
-    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
-    if (fileInput) fileInput.value = '';
+  onFileSelected(event: any) {
+    const file: File | undefined = event.target.files?.[0];
+    if (file && (file.name.endsWith('.csv') || file.name.endsWith('.xlsx') || file.name.endsWith('.xls'))) {
+      this.selectedFile = file;
+      this.errorMessage = '';
+    } else {
+      this.selectedFile = null;
+      this.errorMessage = 'Selecciona un archivo válido en formato .csv, .xlsx o .xls.';
+    }
+  }
+
+  onImportFile() {
+    if (!this.selectedFile) return;
+
+    this.isImporting = true;
+    this.successMessage = '';
+    this.errorMessage = '';
+    this.importErrors = [];
+
+    this.clientCaseService.importClients(this.selectedFile).subscribe({
+      next: (res) => {
+        this.isImporting = false;
+        this.successMessage = `Se importaron ${res.imported} registro(s) correctamente.`;
+        this.importErrors = res.errors || [];
+        this.selectedFile = null;
+        const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+        if (fileInput) fileInput.value = '';
+        this.cargarCasosSinAsignar();
+      },
+      error: (err) => {
+        this.isImporting = false;
+        this.errorMessage = err.error?.message || 'Error al importar el archivo en el servidor.';
+      }
+    });
+  }
+
+  toggleCaseSelection(caseId: number, checked: boolean) {
+    if (checked) {
+      this.selectedCaseIds.add(caseId);
+    } else {
+      this.selectedCaseIds.delete(caseId);
+    }
+  }
+
+  toggleAll(checked: boolean) {
+    if (checked) {
+      this.unassignedCases.forEach(c => this.selectedCaseIds.add(c.id));
+    } else {
+      this.selectedCaseIds.clear();
+    }
+  }
+
+  onAssignSelected() {
+    if (!this.targetUserId || this.selectedCaseIds.size === 0) {
+      this.errorMessage = 'Ingresa el ID del agente y selecciona al menos un caso pendiente.';
+      return;
+    }
+
+    this.isAssigning = true;
+    this.errorMessage = '';
+    this.successMessage = '';
+
+    this.clientCaseService.assignClientsToUser({
+      userId: Number(this.targetUserId),
+      clientPortfolioIds: Array.from(this.selectedCaseIds)
+    }).subscribe({
+      next: (res) => {
+        this.isAssigning = false;
+        this.successMessage = `Se asignaron ${res.assigned} caso(s) al agente #${this.targetUserId}.`;
+        this.targetUserId = null;
+        this.cargarCasosSinAsignar();
+      },
+      error: (err) => {
+        this.isAssigning = false;
+        this.errorMessage = err.error?.message || 'Error al asignar los casos al agente.';
+      }
+    });
   }
 
   volver() {

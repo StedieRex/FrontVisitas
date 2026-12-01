@@ -67,4 +67,20 @@ export class AuthService {
   isAuthenticated(): boolean {
     return !!this.getToken();
   }
+
+  refreshToken(): Observable<string> {
+    return this.http
+      .post<ApiResponse<{ accessToken: string; expiresIn: number; tokenType: string }>>(
+        `${this.apiUrl}/auth/refresh`,
+        {}
+      )
+      .pipe(
+        map(res => res.data.accessToken),
+        tap(newToken => {
+          if (newToken) {
+            localStorage.setItem('token', newToken);
+          }
+        })
+      );
+  }
 }

@@ -1,9 +1,11 @@
-import { Component, OnInit, ElementRef, ViewChild } from '@angular/core';
+import { Component, OnInit, ElementRef, ViewChild, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { Router } from '@angular/router'; // 1. IMPORTAR ROUTER
 import { VisitService } from '../../../core/services/visit/visit'; 
 import { AuthService } from '../../../core/services/auth/auth'; 
+import { ClientCaseService } from '../../../core/services/client-case/client-case.service';
+import { ClientCase } from '../../../core/models/client-case.model';
 
 @Component({
   selector: 'app-visit-form',
@@ -17,8 +19,6 @@ export class VisitForm implements OnInit {
   visitForm: FormGroup;
   
   // Catálogos y Datos
-  clients: any[] = [];
-  selectedClient: any = null;
   availableAddresses: any[] = [];
   
   actionCodes: any[] = [];
@@ -32,6 +32,11 @@ export class VisitForm implements OnInit {
   successMessage = '';
 
   photoPreview: string | null = null;
+
+  private clientCaseService = inject(ClientCaseService);
+
+  clients: ClientCase[] = [];
+  selectedClient: ClientCase | null = null;
 
   // 2. INYECTAR ROUTER EN EL CONSTRUCTOR
   constructor(
@@ -67,23 +72,21 @@ export class VisitForm implements OnInit {
   }
 
   cargarDatos() {
-    // 1. Obtener el ID del agente que inició sesión (fallback a 2 si no existe)
-    const agentId = this.authService.getUserId() || 2; 
+    const agentId = this.authService.getUserId();
+    if (!agentId) {
+      console.error('No se encontró el ID del usuario autenticado.');
+      return;
+    }
 
-    console.log('🔍 Cargando clientes asignados para el agentId:', agentId);
-
-    // 2. Cargar Clientes filtrados por ese Agente
-    this.visitService.getClientsByAgent(agentId).subscribe({
+    // Carga los casos asignados al agente desde el backend real
+    this.clientCaseService.getAssignedClientCasesByUserId(agentId).subscribe({
       next: (data) => {
-        console.log('✅ Clientes asignados recibidos:', data);
         this.clients = data;
       },
-      error: (err) => {
-        console.error('❌ Error al obtener clientes del agente:', err);
-      }
+      error: (err) => console.error('Error al obtener casos asignados:', err)
     });
 
-    // 3. Cargar Catálogos
+    // Carga los 5 catálogos reales
     this.visitService.getCatalogs().subscribe({
       next: (data) => {
         this.actionCodes = data.actionCodes;
@@ -92,35 +95,16 @@ export class VisitForm implements OnInit {
         this.addressTypes = data.addressTypes;
         this.portfolios = data.portfolios;
       },
-      error: (err) => console.error('❌ Error al pedir catálogos:', err)
+      error: (err) => console.error('Error al cargar catálogos:', err)
     });
   }
 
   onClientChange(event: any) {
-    const selectedId = event.target.value;
-    
-    // Comparamos convirtiendo a String para soportar IDs alfanuméricos ("IEuxvvUXZQA") y numéricos ("1")
-    this.selectedClient = this.clients.find(c => String(c.id) === String(selectedId));
-
-    if (this.selectedClient) {
-      // Asignamos los domicilios correspondientes al cliente seleccionado
-      this.availableAddresses = this.selectedClient.addresses || [];
-      
-      // Autoasignamos el ID de la primera dirección disponible
-      const firstAddress = this.availableAddresses[0];
-      if (firstAddress) {
-        this.visitForm.patchValue({
-          addressId: firstAddress.id || 1
-        });
-      } else {
-        this.visitForm.get('addressId')?.setValue('');
-      }
-    } else {
-      this.selectedClient = null;
-      this.availableAddresses = [];
-      this.visitForm.get('addressId')?.setValue('');
-    }
+    const selectedId = Number(event.target.value);
+    this.selectedClient = this.clients.find(c => c.id === selectedId) || null;
   }
+
+ 
 
   async obtenerUbicacion() {
     if (!navigator.geolocation) {

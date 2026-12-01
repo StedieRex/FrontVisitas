@@ -1,68 +1,119 @@
 <nav class="navbar navbar-dark bg-dark shadow-sm">
   <div class="container-fluid">
-    <span class="navbar-brand mb-0 h1">Panel Admin - Carga de Auditoría y Asignación</span>
+    <span class="navbar-brand mb-0 h1">Panel Admin - Importación y Asignación de Casos</span>
     <button class="btn btn-outline-light btn-sm" (click)="volver()">Volver al Historial</button>
   </div>
 </nav>
 
 <div class="container mt-4 mb-5">
-  <div class="card shadow-sm">
+  <div *ngIf="successMessage" class="alert alert-success">{{ successMessage }}</div>
+  <div *ngIf="errorMessage" class="alert alert-danger">{{ errorMessage }}</div>
+
+  <div *ngIf="importErrors.length > 0" class="alert alert-warning">
+    <strong>Advertencias durante la importación:</strong>
+    <ul class="mb-0 mt-1">
+      <li *ngFor="let err of importErrors">{{ err | json }}</li>
+    </ul>
+  </div>
+
+  <!-- SECCIÓN 1: IMPORTAR ARCHIVO AL BACKEND -->
+  <div class="card shadow-sm mb-4">
     <div class="card-header bg-primary text-white fw-bold">
-      Cargar Clientes y Asignar Agentes vía CSV
+      1. Importar Clientes desde Archivo (CSV / Excel)
     </div>
     <div class="card-body">
-      
-      <div *ngIf="successMessage" class="alert alert-success">
-        {{ successMessage }}
-      </div>
-      <div *ngIf="errorMessage" class="alert alert-danger">
-        {{ errorMessage }}
-      </div>
-
-      <form (ngSubmit)="onSubmitAssignment()">
-        <!-- CARGA DE ARCHIVO CSV -->
-        <div class="mb-4">
-          <label class="form-label fw-bold">1. Subir Archivo CSV</label>
-          <input class="form-control" type="file" accept=".csv" (change)="onFileSelected($event)" required>
-          <div class="form-text">
-            El archivo debe incluir los encabezados exactos: <code>idAgent,creditNumber,clientName,despacho,portfolio,street,number,neighborhood,city,state,zipCode</code>.
-          </div>
+      <div class="row g-3 align-items-end">
+        <div class="col-md-8">
+          <label class="form-label fw-semibold">Seleccionar archivo (.csv, .xlsx, .xls)</label>
+          <input class="form-control" type="file" accept=".csv,.xlsx,.xls" (change)="onFileSelected($event)">
         </div>
-
-        <!-- PREVISUALIZACIÓN DE LOS DATOS EXTRAÍDOS DEL CSV -->
-        <div *ngIf="parsedClients.length > 0" class="mb-4">
-          <h6 class="fw-bold text-secondary">Previsualización de Registros a Asignar ({{ parsedClients.length }})</h6>
-          <div class="table-responsive border rounded style-max-height">
-            <table class="table table-sm table-striped mb-0">
-              <thead class="table-light">
-                <tr>
-                  <th>ID Agente</th>
-                  <th>N° Crédito</th>
-                  <th>Cliente</th>
-                  <th>Despacho</th>
-                  <th>Domicilio</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr *ngFor="let c of parsedClients">
-                  <td class="fw-bold text-primary">{{ c.agentId }}</td>
-                  <td class="fw-bold">{{ c.creditNumber }}</td>
-                  <td>{{ c.name }}</td>
-                  <td>{{ c.despacho }}</td>
-                  <td>{{ c.addresses[0]?.street }} {{ c.addresses[0]?.number }}, {{ c.addresses[0]?.city }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+        <div class="col-md-4">
+          <button
+            type="button"
+            class="btn btn-success w-100 fw-bold"
+            [disabled]="!selectedFile || isImporting"
+            (click)="onImportFile()">
+            <span *ngIf="isImporting" class="spinner-border spinner-border-sm me-2"></span>
+            {{ isImporting ? 'Importando...' : 'Subir e Importar' }}
+          </button>
         </div>
+      </div>
+    </div>
+  </div>
 
-        <!-- BOTÓN DE CONFIRMACIÓN -->
-        <button type="submit" class="btn btn-success w-100 py-2 fw-bold" [disabled]="isProcessing || parsedClients.length === 0">
-          <span *ngIf="isProcessing" class="spinner-border spinner-border-sm me-2"></span>
-          {{ isProcessing ? 'Procesando y Guardando Asignaciones...' : 'Asignar Clientes y Datos de Auditoría' }}
-        </button>
-      </form>
+  <!-- SECCIÓN 2: ASIGNAR CASOS PENDIENTES A UN AGENTE -->
+  <div class="card shadow-sm">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+      <h6 class="mb-0 fw-bold text-secondary">2. Casos Sin Asignar ({{ unassignedCases.length }})</h6>
+      <button type="button" class="btn btn-outline-secondary btn-sm" (click)="cargarCasosSinAsignar()">
+        Actualizar Lista
+      </button>
+    </div>
 
+    <div class="card-body">
+      <div class="row g-3 align-items-end mb-3">
+        <div class="col-md-4">
+          <label class="form-label fw-semibold">ID del Agente (userId)</label>
+          <input type="number" class="form-control" placeholder="Ej. 3" [(ngModel)]="targetUserId">
+        </div>
+        <div class="col-md-4">
+          <button
+            type="button"
+            class="btn btn-primary w-100 fw-bold"
+            [disabled]="isAssigning || selectedCaseIds.size === 0 || !targetUserId"
+            (click)="onAssignSelected()">
+            <span *ngIf="isAssigning" class="spinner-border spinner-border-sm me-2"></span>
+            Asignar Seleccionados ({{ selectedCaseIds.size }})
+          </button>
+        </div>
+      </div>
+
+      <div *ngIf="isLoadingCases" class="text-center py-4">
+        <div class="spinner-border text-primary" role="status"></div>
+      </div>
+
+      <div *ngIf="!isLoadingCases && unassignedCases.length === 0" class="text-center text-muted py-4">
+        No hay casos pendientes por asignar.
+      </div>
+
+      <div class="table-responsive" *ngIf="!isLoadingCases && unassignedCases.length > 0">
+        <table class="table table-hover table-sm align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th style="width: 40px;">
+                <input
+                  type="checkbox"
+                  class="form-check-input"
+                  [checked]="selectedCaseIds.size === unassignedCases.length"
+                  (change)="toggleAll($any($event.target).checked)">
+              </th>
+              <th>ID Caso</th>
+              <th>N° Cliente</th>
+              <th>Nombre</th>
+              <th>Portafolio</th>
+              <th>Oficina</th>
+              <th>Estatus</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let c of unassignedCases">
+              <td>
+                <input
+                  type="checkbox"
+                  class="form-check-input"
+                  [checked]="selectedCaseIds.has(c.id)"
+                  (change)="toggleCaseSelection(c.id, $any($event.target).checked)">
+              </td>
+              <td class="fw-bold">#{{ c.id }}</td>
+              <td>{{ c.clientNumber }}</td>
+              <td>{{ c.clientName }}</td>
+              <td><span class="badge bg-light text-dark border">{{ c.portfolioCode }}</span></td>
+              <td>{{ c.officeName }}</td>
+              <td><span class="badge bg-warning text-dark">{{ c.status }}</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   </div>
 </div>
