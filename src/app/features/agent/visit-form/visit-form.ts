@@ -1,11 +1,11 @@
-import { Component, OnInit, ElementRef, ViewChild, inject } from '@angular/core';
+import { Component, OnInit, ElementRef, ViewChild, inject, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { Router } from '@angular/router'; // 1. IMPORTAR ROUTER
 import { VisitService } from '../../../core/services/visit/visit'; 
 import { AuthService } from '../../../core/services/auth/auth'; 
 import { ClientCaseService } from '../../../core/services/client-case/client-case.service';
-import { ClientCase } from '../../../core/models/client-case.model';
+import { ClientCase, ClientCaseDetail } from '../../../core/models/client-case.model';
 
 @Component({
   selector: 'app-visit-form',
@@ -34,9 +34,13 @@ export class VisitForm implements OnInit {
   photoPreview: string | null = null;
 
   private clientCaseService = inject(ClientCaseService);
+  private cdr = inject(ChangeDetectorRef);
 
   clients: ClientCase[] = [];
   selectedClient: ClientCase | null = null;
+  selectedCaseDetail: ClientCaseDetail | null = null;
+  isLoadingAddress = false;
+  addressErrorMessage = '';
 
   // 2. INYECTAR ROUTER EN EL CONSTRUCTOR
   constructor(
@@ -82,6 +86,7 @@ export class VisitForm implements OnInit {
     this.clientCaseService.getAssignedClientCasesByUserId(agentId).subscribe({
       next: (data) => {
         this.clients = data;
+        this.cdr.detectChanges();
       },
       error: (err) => console.error('Error al obtener casos asignados:', err)
     });
@@ -94,6 +99,7 @@ export class VisitForm implements OnInit {
         this.noPaymentReasons = data.noPaymentReasons;
         this.addressTypes = data.addressTypes;
         this.portfolios = data.portfolios;
+        this.cdr.detectChanges();
       },
       error: (err) => console.error('Error al cargar catálogos:', err)
     });
@@ -102,14 +108,44 @@ export class VisitForm implements OnInit {
   onClientChange(event: any) {
     const selectedId = Number(event.target.value);
     this.selectedClient = this.clients.find(c => c.id === selectedId) || null;
-  }
+    this.selectedCaseDetail = null;
+    this.addressErrorMessage = '';
+    this.visitForm.patchValue({ addressId: '' });
 
- 
+    if (!selectedId) {
+      return;
+    }
+
+    this.isLoadingAddress = true;
+    this.cdr.detectChanges();
+
+    this.clientCaseService.getClientDataByCaseId(selectedId).subscribe({
+      next: (detail) => {
+        this.selectedCaseDetail = detail;
+        this.isLoadingAddress = false;
+        if (detail?.address?.id) {
+          this.visitForm.patchValue({ addressId: detail.address.id });
+        }
+        this.cdr.detectChanges();
+      },
+      error: (err) => {
+        this.isLoadingAddress = false;
+        if (err.status === 404) {
+          this.addressErrorMessage = err.error?.message || 'No hay domicilios registrados para este cliente.';
+        } else if (err.status === 403) {
+          this.addressErrorMessage = err.error?.message || 'No tiene permisos para consultar este caso.';
+        } else {
+          this.addressErrorMessage = 'No se pudo obtener el domicilio registrado.';
+        }
+        this.cdr.detectChanges();
+      }
+    });
+  }
 
   async obtenerUbicacion() {
     if (!navigator.geolocation) {
-    alert('Tu dispositivo o navegador no soporta la geolocalización.');
-    return;
+      alert('Tu dispositivo o navegador no soporta la geolocalización.');
+      return;
     }
 
     // 1. Verificar proactivamente el estado del permiso
@@ -298,6 +334,8 @@ export class VisitForm implements OnInit {
       isOperating: 'SI'
     });
     this.selectedClient = null;
+    this.selectedCaseDetail = null;
+    this.addressErrorMessage = '';
     this.selectedFile = null;
     this.photoPreview = null; // Limpiar la imagen mostrada
     this.availableAddresses = [];
@@ -305,6 +343,4 @@ export class VisitForm implements OnInit {
     
     setTimeout(() => this.successMessage = '', 4000);
   }
-
-
 }

@@ -49,14 +49,19 @@
           <!-- Domicilio mostrado como información de solo lectura -->
           <div class="col-md-12 mt-3">
             <label class="text-muted small d-block mb-1 fw-semibold">Domicilio Registrado</label>
-            <div *ngIf="availableAddresses.length > 0; else noAddress">
-              <div *ngFor="let dir of availableAddresses" class="p-2 border rounded bg-white fw-semibold text-dark mb-2 shadow-sm">
-                {{ dir.street }} {{ dir.number }}, Col. {{ dir.neighborhood }}, {{ dir.city }}, {{ dir.state }}, CP: {{ dir.zipCode }}
-              </div>
+
+            <div *ngIf="isLoadingAddress" class="text-muted small">
+              <span class="spinner-border spinner-border-sm me-2" role="status"></span>
+              Consultando domicilio registrado...
             </div>
-            <ng-template #noAddress>
-              <div class="text-muted fst-italic">No hay domicilios registrados para este cliente.</div>
-            </ng-template>
+
+            <div *ngIf="!isLoadingAddress && selectedCaseDetail?.address as dir" class="p-2 border rounded bg-white fw-semibold text-dark mb-2 shadow-sm">
+              {{ dir.street }}<span *ngIf="dir.locality">, Col. {{ dir.locality }}</span><span *ngIf="dir.municipality">, {{ dir.municipality }}</span><span *ngIf="dir.state">, {{ dir.state }}</span><span *ngIf="dir.postalCode">, CP: {{ dir.postalCode }}</span>
+            </div>
+
+            <div *ngIf="!isLoadingAddress && !selectedCaseDetail?.address" class="text-muted fst-italic">
+              {{ addressErrorMessage || 'No hay domicilios registrados para este cliente.' }}
+            </div>
           </div>
 
         </div>

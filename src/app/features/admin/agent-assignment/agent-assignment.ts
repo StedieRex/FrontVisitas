@@ -1,9 +1,9 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ClientCaseService } from '../../../core/services/client-case/client-case.service';
-import { ClientCase } from '../../../core/models/client-case.model';
+import { ClientCase, ClientCaseDetail } from '../../../core/models/client-case.model';
 
 @Component({
   selector: 'app-agent-assignment',
@@ -14,11 +14,17 @@ import { ClientCase } from '../../../core/models/client-case.model';
 export class AgentAssignment implements OnInit {
   private clientCaseService = inject(ClientCaseService);
   private router = inject(Router);
+  private cdr = inject(ChangeDetectorRef);
 
   selectedFile: File | null = null;
   unassignedCases: ClientCase[] = [];
-  selectedCaseIds: Set<number> = new Set<number>();
+  selectedCaseIds = new Set<number>();
   targetUserId: number | null = null;
+
+  // Estado para la sección de solo lectura "Domicilio registrado"
+  inspectedCase: ClientCaseDetail | null = null;
+  isLoadingDetail = false;
+  addressErrorMessage = '';
 
   isImporting = false;
   isAssigning = false;
@@ -35,13 +41,44 @@ export class AgentAssignment implements OnInit {
     this.isLoadingCases = true;
     this.clientCaseService.getUnassignedClientCases().subscribe({
       next: (cases) => {
-        this.unassignedCases = cases;
+        this.unassignedCases = Array.isArray(cases) ? cases : [];
         this.selectedCaseIds.clear();
+        this.inspectedCase = null;
+        this.addressErrorMessage = '';
         this.isLoadingCases = false;
+        this.cdr.detectChanges();
       },
       error: (err) => {
         console.error('Error al cargar casos sin asignar:', err);
         this.isLoadingCases = false;
+        this.errorMessage = err.error?.message || 'No se pudieron cargar los casos sin asignar.';
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  verDomicilioCaso(caseId: number) {
+    this.isLoadingDetail = true;
+    this.addressErrorMessage = '';
+    this.inspectedCase = null;
+    this.cdr.detectChanges();
+
+    this.clientCaseService.getClientDataByCaseId(caseId).subscribe({
+      next: (detail) => {
+        this.inspectedCase = detail;
+        this.isLoadingDetail = false;
+        this.cdr.detectChanges();
+      },
+      error: (err) => {
+        this.isLoadingDetail = false;
+        if (err.status === 404) {
+          this.addressErrorMessage = err.error?.message || 'El cliente seleccionado no tiene un domicilio registrado.';
+        } else if (err.status === 403) {
+          this.addressErrorMessage = err.error?.message || 'No tiene permisos para consultar este caso.';
+        } else {
+          this.addressErrorMessage = 'No se pudo obtener el domicilio del caso.';
+        }
+        this.cdr.detectChanges();
       }
     });
   }
@@ -78,6 +115,7 @@ export class AgentAssignment implements OnInit {
       error: (err) => {
         this.isImporting = false;
         this.errorMessage = err.error?.message || 'Error al importar el archivo en el servidor.';
+        this.cdr.detectChanges();
       }
     });
   }
@@ -121,6 +159,7 @@ export class AgentAssignment implements OnInit {
       error: (err) => {
         this.isAssigning = false;
         this.errorMessage = err.error?.message || 'Error al asignar los casos al agente.';
+        this.cdr.detectChanges();
       }
     });
   }

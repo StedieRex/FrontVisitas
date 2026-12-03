@@ -5,6 +5,7 @@ import { environment } from '../../../../environments/environment';
 import { ApiResponse } from '../../models/auth.model';
 import {
   ClientCase,
+  ClientCaseDetail,
   Office,
   ImportClientsData,
   AssignClientsRequest,
@@ -75,4 +76,9 @@ export class ClientCaseService {
       .get<ApiResponse<Office>>(`${this.apiUrl}/offices/id/${id}`)
       .pipe(map(res => res.data));
   }
+  getClientDataByCaseId(caseId: number): Observable<ClientCaseDetail> {
+  return this.http
+    .get<ApiResponse<ClientCaseDetail>>(`${this.apiUrl}/clients/cases/${caseId}`)
+    .pipe(map(res => res.data));
+}
 }
