@@ -19,6 +19,26 @@ export interface CatalogsData {
   portfolios: CatalogItem[];
 }
 
+export interface CreateVisitRequest {
+  caseId: number;
+  comments: string;
+  propertyDescription: string;
+  isOperating: 'SI' | 'NO' | 'NO_APLICA';
+  resultId: number;
+  actionCodeId: number;
+  noPaymentReasonId?: number | null;
+  attendedBy?: string | null;
+  kinship?: string | null;
+  businessActivity?: string | null;
+  promiseAmount?: number | null;
+  promisedDate?: string | null;
+}
+
+export interface CreateVisitData {
+  visitId: number;
+  promiseId?: number;
+}
+
 @Injectable({
   providedIn: 'root'
 })
@@ -32,17 +52,13 @@ export class VisitService {
   getVisits(): Observable<VisitListDTO[]> {
     return this.http.get<VisitListDTO[]>(`${this.baseUrl}/visitas`);
   }
-  
+
   getAdminVisits(): Observable<VisitListDTO[]> {
     return this.getVisits();
   }
 
   getVisitById(id: number | string): Observable<any> {
     return this.http.get<any>(`${this.baseUrl}/visitas/${id}`);
-  }
-
-  createVisit(visit: any): Observable<any> {
-    return this.http.post<any>(`${this.baseUrl}/visitas`, visit);
   }
 
   updateVisit(id: number | string, visit: Partial<VisitListDTO>): Observable<VisitListDTO> {
@@ -87,14 +103,12 @@ export class VisitService {
   // 4. ENDPOINTS DE CATÁLOGOS (/catalogos)
   // ==========================================
   getCatalogs(): Observable<CatalogsData> {
-    // Definimos las 5 peticiones GET individuales hacia el nuevo backend
     const actionCodes$ = this.http.get<ApiResponse<CatalogItem[]>>(`${this.baseUrl}/action-codes`);
     const visitResults$ = this.http.get<ApiResponse<CatalogItem[]>>(`${this.baseUrl}/visit-results`);
     const noPaymentReasons$ = this.http.get<ApiResponse<CatalogItem[]>>(`${this.baseUrl}/no-payment-reasons`);
     const addressTypes$ = this.http.get<ApiResponse<CatalogItem[]>>(`${this.baseUrl}/address-types`);
     const portfolios$ = this.http.get<ApiResponse<CatalogItem[]>>(`${this.baseUrl}/portfolios`);
 
-    // Usamos forkJoin para disparar las 5 llamadas en paralelo y esperar a que todas terminen
     return forkJoin([
       actionCodes$,
       visitResults$,
@@ -102,16 +116,19 @@ export class VisitService {
       addressTypes$,
       portfolios$
     ]).pipe(
-      // Mapeamos el arreglo de respuestas globales extrayendo la propiedad .data de cada una
-      map(([acRes, vrRes, npRes, atRes, pRes]) => {
-        return {
-          actionCodes: acRes.data,
-          visitResults: vrRes.data,
-          noPaymentReasons: npRes.data,
-          addressTypes: atRes.data,
-          portfolios: pRes.data
-        };
-      })
+      map(([acRes, vrRes, npRes, atRes, pRes]) => ({
+        actionCodes: acRes.data,
+        visitResults: vrRes.data,
+        noPaymentReasons: npRes.data,
+        addressTypes: atRes.data,
+        portfolios: pRes.data
+      }))
     );
+  }
+
+  createVisit(payload: CreateVisitRequest): Observable<CreateVisitData> {
+    return this.http
+      .post<ApiResponse<CreateVisitData>>(`${this.baseUrl}/visits`, payload)
+      .pipe(map(res => res.data));
   }
 }
