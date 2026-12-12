@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, of, forkJoin, map } from 'rxjs';
+import { Observable, of, forkJoin, map, EMPTY, catchError, expand, toArray } from 'rxjs';
 import { environment } from '../../../../environments/environment';
 import { VisitListDTO } from '../../models/visit.model';
 import { ApiResponse } from '../../models/auth.model';
@@ -39,6 +39,30 @@ export interface CreateVisitData {
   promiseId?: number;
 }
 
+export interface VisitCatalogSummary {
+  code: string;
+  description: string;
+}
+
+export interface VisitDetailDTO {
+  id: number;
+  caseId: number | null;
+  clientId: number;
+  visitedAt: string;
+  attendedBy: string | null;
+  kinship: string | null;
+  comments: string;
+  propertyDescription: string;
+  businessActivity: string | null;
+  isOperating: 'SI' | 'NO' | 'NO_APLICA';
+  createdBy: number;
+  actionCode?: VisitCatalogSummary | null;
+  result?: VisitCatalogSummary | null;
+  noPaymentReason?: VisitCatalogSummary | null;
+  promiseAmount?: number | null;
+  promisedDate?: string | null;
+}
+
 @Injectable({
   providedIn: 'root'
 })
@@ -55,10 +79,6 @@ export class VisitService {
 
   getAdminVisits(): Observable<VisitListDTO[]> {
     return this.getVisits();
-  }
-
-  getVisitById(id: number | string): Observable<any> {
-    return this.http.get<any>(`${this.baseUrl}/visitas/${id}`);
   }
 
   updateVisit(id: number | string, visit: Partial<VisitListDTO>): Observable<VisitListDTO> {
@@ -130,5 +150,31 @@ export class VisitService {
     return this.http
       .post<ApiResponse<CreateVisitData>>(`${this.baseUrl}/visits`, payload)
       .pipe(map(res => res.data));
+  }
+
+  // GET /visits/id/{id}
+  getVisitById(id: number): Observable<VisitDetailDTO> {
+    return this.http
+      .get<ApiResponse<VisitDetailDTO>>(`${this.baseUrl}/visits/id/${id}`)
+      .pipe(map(res => res.data));
+  }
+
+  // Recorre secuencialmente los IDs 1..n hasta encontrar el primer 404
+  getSequentialVisits(maxLimit = 200): Observable<VisitDetailDTO[]> {
+    let currentId = 1;
+
+    return this.getVisitById(currentId).pipe(
+      catchError(() => EMPTY),
+      expand(() => {
+        currentId++;
+        if (currentId > maxLimit) {
+          return EMPTY;
+        }
+        return this.getVisitById(currentId).pipe(
+          catchError(() => EMPTY)
+        );
+      }),
+      toArray()
+    );
   }
 }

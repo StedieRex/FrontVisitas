@@ -11,130 +11,117 @@
     <p class="mt-2 text-muted">Cargando información de la visita...</p>
   </div>
 
+  <div *ngIf="!isLoading && errorMessage" class="alert alert-danger shadow-sm">
+    {{ errorMessage }}
+  </div>
+
   <div *ngIf="!isLoading && visit" class="card shadow-sm">
     <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-      <h5 class="mb-0 text-secondary fw-bold">Visita #{{ visit.visitId || visit.id }}</h5>
-      <span class="badge bg-success px-3 py-2">{{ visit.result || visit.resultId || 'Registrada' }}</span>
+      <h5 class="mb-0 text-secondary fw-bold">Visita #{{ visit.id }}</h5>
+      <span class="badge bg-success px-3 py-2" *ngIf="visit.result; else badgeDefault">
+        {{ visit.result.code }} - {{ visit.result.description }}
+      </span>
+      <ng-template #badgeDefault>
+        <span class="badge bg-secondary px-3 py-2">Registrada</span>
+      </ng-template>
     </div>
-    
+
     <div class="card-body p-4">
-      <div class="row g-4">
-        
-        <!-- COLUMNA IZQUIERDA: DATOS COMPLETOS -->
-        <div class="col-lg-7">
-          
-          <!-- 1. Datos del Auditado (Solo Lectura) -->
-          <h6 class="text-primary border-bottom pb-2 mb-3 fw-bold">1. Datos del Auditado</h6>
-          <div class="row mb-4 g-3">
-            <div class="col-sm-6">
-              <label class="text-muted small">Cliente / N° Crédito</label>
-              <div class="fw-semibold">{{ visit.clientName || 'N/A' }} ({{ visit.creditNumber || 'N/A' }})</div>
-            </div>
-            <div class="col-sm-6">
-              <label class="text-muted small">Despacho</label>
-              <div class="fw-semibold">{{ visit.despacho || 'N/A' }}</div>
-            </div>
-            <div class="col-sm-6">
-              <label class="text-muted small">Portafolio</label>
-              <div class="fw-semibold">{{ visit.portfolio || 'N/A' }}</div>
-            </div>
+      <!-- 1. Datos del Auditado / Caso (Solo Lectura) -->
+      <h6 class="text-primary border-bottom pb-2 mb-3 fw-bold">1. Datos del Auditado</h6>
+      <div class="row mb-4 g-3">
+        <div class="col-md-4">
+          <label class="text-muted small">Cliente</label>
+          <div class="fw-semibold">
+            {{ caseDetail?.clientName || ('Cliente #' + visit.clientId) }}
+            <span *ngIf="caseDetail?.clientNumber" class="text-muted small">(N° {{ caseDetail?.clientNumber }})</span>
           </div>
-
-          <!-- 2. Detalles de la Visita -->
-          <h6 class="text-primary border-bottom pb-2 mb-3 fw-bold">2. Detalles de la Visita</h6>
-          <div class="row mb-4 g-3">
-            <div class="col-sm-6">
-              <label class="text-muted small">Fecha de Visita</label>
-              <div class="fw-semibold">{{ (visit.visitDate || visit.visitedAt) | date:'medium' }}</div>
-            </div>
-            <div class="col-sm-6">
-              <label class="text-muted small">Atendido por</label>
-              <div class="fw-semibold">{{ visit.attendedBy || 'N/A' }}</div>
-            </div>
-            <div class="col-sm-12">
-              <label class="text-muted small">Domicilio Visitado</label>
-              <div class="fw-semibold">{{ visit.fullAddress || visit.addressId || 'N/A' }}</div>
-            </div>
-            <div class="col-sm-6">
-              <label class="text-muted small">Código de Acción</label>
-              <div class="fw-semibold">{{ visit.actionCode || visit.actionCodeId || 'N/A' }}</div>
-            </div>
-            <div class="col-sm-6" *ngIf="visit.noPaymentReasonId || visit.noPaymentReason">
-              <label class="text-muted small">Razón de No Pago</label>
-              <div class="fw-semibold">{{ visit.noPaymentReason || visit.noPaymentReasonId }}</div>
-            </div>
-          </div>
-
-          <!-- 3. Inmueble y Negocio -->
-          <h6 class="text-primary border-bottom pb-2 mb-3 fw-bold">3. Inmueble y Negocio</h6>
-          <div class="row mb-4 g-3">
-            <div class="col-sm-6">
-              <label class="text-muted small">Giro / Actividad</label>
-              <div class="fw-semibold">{{ visit.businessActivity || 'N/A' }}</div>
-            </div>
-            <div class="col-sm-6">
-              <label class="text-muted small">¿Se encuentra operando?</label>
-              <div class="fw-semibold">{{ visit.isOperating || 'N/A' }}</div>
-            </div>
-            <div class="col-sm-12">
-              <label class="text-muted small">Comentarios / Descripción</label>
-              <div class="fw-semibold text-break">{{ visit.comments || 'Sin comentarios.' }}</div>
-            </div>
-          </div>
-
-          <!-- 4. Geolocalización y Contacto -->
-          <h6 class="text-primary border-bottom pb-2 mb-3 fw-bold">4. Geolocalización y Contacto</h6>
-          <div class="row mb-4 g-3">
-            <div class="col-sm-6">
-              <label class="text-muted small">Coordenadas GPS</label>
-              <div class="fw-semibold">
-                Lat: {{ visit.latitude || 'N/A' }} <br>
-                Lng: {{ visit.longitude || 'N/A' }}
-              </div>
-            </div>
-            <div class="col-sm-6" *ngIf="visit.additionalContactName">
-              <label class="text-muted small">Contacto Adicional</label>
-              <div class="fw-semibold">
-                {{ visit.additionalContactName }} <br>
-                <span *ngIf="visit.additionalContactPhone">Tel: {{ visit.additionalContactPhone }}<br></span>
-                <span *ngIf="visit.additionalContactEmail">Email: {{ visit.additionalContactEmail }}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- 5. Promesa de Pago -->
-          <div *ngIf="visit.paymentPromise" class="alert alert-info shadow-sm mt-2 border-0 border-start border-info border-4">
-            <h6 class="alert-heading fw-bold mb-2">Promesa de Pago Registrada</h6>
-            <div class="d-flex justify-content-between">
-              <div>
-                <span class="text-muted small d-block">Monto Acordado</span>
-                <strong>${{ visit.paymentPromise.amount }}</strong>
-              </div>
-              <div class="text-end">
-                <span class="text-muted small d-block">Fecha de Cumplimiento</span>
-                <strong>{{ visit.paymentPromise.promisedDate | date:'longDate' }}</strong>
-              </div>
-            </div>
-          </div>
-
         </div>
-
-        <!-- COLUMNA DERECHA: EVIDENCIA FOTOGRÁFICA -->
-        <div class="col-lg-5 border-start-lg">
-          <h6 class="text-primary border-bottom pb-2 mb-3 fw-bold">Evidencia Fotográfica</h6>
-          
-          <div *ngIf="visit.photoUrl; else noPhoto" class="text-center bg-light p-2 rounded border">
-            <img [src]="visit.photoUrl" alt="Evidencia de Visita" class="img-fluid rounded shadow-sm w-100" style="max-height: 600px; object-fit: contain;">
+        <div class="col-md-4">
+          <label class="text-muted small">Caso / Portafolio</label>
+          <div class="fw-semibold">
+            Caso #{{ visit.caseId ?? 'N/A' }}
+            <span *ngIf="caseDetail?.portfolioCode">· {{ caseDetail?.portfolioCode }}</span>
           </div>
-          
-          <ng-template #noPhoto>
-            <div class="alert alert-secondary text-center py-5 d-flex flex-column align-items-center justify-content-center h-100 border-0">
-              <span class="display-4 text-muted mb-3">📷</span>
-              <p class="mb-0 text-muted fw-semibold">No se adjuntó evidencia fotográfica.</p>
-            </div>
-          </ng-template>
         </div>
+        <div class="col-md-4">
+          <label class="text-muted small">Despacho / Oficina</label>
+          <div class="fw-semibold">{{ caseDetail?.officeName || 'N/A' }}</div>
+        </div>
+        <div class="col-12" *ngIf="caseDetail?.address as dir">
+          <label class="text-muted small">Domicilio Registrado</label>
+          <div class="fw-semibold">
+            {{ dir.street }}<span *ngIf="dir.locality">, Col. {{ dir.locality }}</span><span *ngIf="dir.municipality">, {{ dir.municipality }}</span><span *ngIf="dir.state">, {{ dir.state }}</span><span *ngIf="dir.postalCode">, CP: {{ dir.postalCode }}</span>
+          </div>
+        </div>
+      </div>
 
+      <!-- 2. Detalles de la Gestión -->
+      <h6 class="text-primary border-bottom pb-2 mb-3 fw-bold">2. Detalles de la Visita</h6>
+      <div class="row mb-4 g-3">
+        <div class="col-md-4">
+          <label class="text-muted small">Fecha y Hora de Visita</label>
+          <div class="fw-semibold">{{ visit.visitedAt | date:'medium' }}</div>
+        </div>
+        <div class="col-md-4">
+          <label class="text-muted small">Agente (ID Usuario)</label>
+          <div class="fw-semibold">Usuario #{{ visit.createdBy }}</div>
+        </div>
+        <div class="col-md-4">
+          <label class="text-muted small">Atendido por</label>
+          <div class="fw-semibold">
+            {{ visit.attendedBy || 'No especificado' }}
+            <span *ngIf="visit.kinship" class="text-muted small">({{ visit.kinship }})</span>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <label class="text-muted small">Código de Acción</label>
+          <div class="fw-semibold">
+            {{ visit.actionCode ? (visit.actionCode.code + ' - ' + visit.actionCode.description) : 'No especificado' }}
+          </div>
+        </div>
+        <div class="col-md-6" *ngIf="visit.noPaymentReason">
+          <label class="text-muted small">Razón de No Pago</label>
+          <div class="fw-semibold">
+            {{ visit.noPaymentReason.code }} - {{ visit.noPaymentReason.description }}
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Inmueble y Comentarios -->
+      <h6 class="text-primary border-bottom pb-2 mb-3 fw-bold">3. Inmueble y Comentarios</h6>
+      <div class="row mb-4 g-3">
+        <div class="col-md-6">
+          <label class="text-muted small">Giro / Actividad</label>
+          <div class="fw-semibold">{{ visit.businessActivity || 'No especificado' }}</div>
+        </div>
+        <div class="col-md-6">
+          <label class="text-muted small">¿Se encuentra operando?</label>
+          <div class="fw-semibold">{{ visit.isOperating }}</div>
+        </div>
+        <div class="col-12">
+          <label class="text-muted small">Descripción del Inmueble</label>
+          <div class="fw-semibold text-break">{{ visit.propertyDescription }}</div>
+        </div>
+        <div class="col-12">
+          <label class="text-muted small">Comentarios de la Visita</label>
+          <div class="fw-semibold text-break">{{ visit.comments }}</div>
+        </div>
+      </div>
+
+      <!-- 4. Promesa de Pago -->
+      <div *ngIf="visit.promiseAmount != null || visit.promisedDate" class="alert alert-info shadow-sm mt-2 border-0 border-start border-info border-4">
+        <h6 class="alert-heading fw-bold mb-2">Promesa de Pago Registrada</h6>
+        <div class="d-flex justify-content-between">
+          <div>
+            <span class="text-muted small d-block">Monto Acordado</span>
+            <strong>${{ visit.promiseAmount | number:'1.2-2' }}</strong>
+          </div>
+          <div class="text-end" *ngIf="visit.promisedDate">
+            <span class="text-muted small d-block">Fecha de Cumplimiento</span>
+            <strong>{{ visit.promisedDate | date:'longDate' }}</strong>
+          </div>
+        </div>
       </div>
     </div>
   </div>

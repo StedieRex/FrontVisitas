@@ -12,7 +12,7 @@
 
 <div class="container mt-4 mb-5">
 
-  <!--filtros de busqueda-->>
+  <!-- Filtros de Búsqueda -->
   <div class="card shadow-sm mb-4 border-0 bg-light">
     <div class="card-body">
       <div class="row align-items-end g-3">
@@ -27,6 +27,7 @@
         <div class="col-md-4 d-flex gap-2">
           <button class="btn btn-primary fw-bold px-4" (click)="aplicarFiltros()">Filtrar</button>
           <button class="btn btn-outline-secondary" (click)="limpiarFiltros()">Limpiar</button>
+          <button class="btn btn-outline-dark ms-auto" (click)="cargarVisitas()">Actualizar</button>
         </div>
       </div>
     </div>
@@ -34,40 +35,61 @@
 
   <div class="card shadow-sm">
     <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-      <h5 class="mb-0 text-secondary">Casos Registrados</h5>
-      <span class="badge bg-primary rounded-pill">{{ filteredCases.length }} registros</span>
+      <h5 class="mb-0 text-secondary">Registro Global de Visitas</h5>
+      <span class="badge bg-primary rounded-pill">{{ filteredVisits.length }} registros</span>
     </div>
 
     <div class="card-body p-0">
       <div *ngIf="isLoading" class="text-center py-5">
         <div class="spinner-border text-primary" role="status"></div>
-        <p class="mt-2 text-muted">Cargando registros...</p>
+        <p class="mt-2 text-muted">Cargando historial de visitas...</p>
       </div>
 
-      <div *ngIf="!isLoading && filteredCases.length === 0" class="text-center py-5">
-        <p class="text-muted mb-0">No se encontraron registros con los filtros actuales.</p>
+      <div *ngIf="!isLoading && filteredVisits.length === 0" class="text-center py-5">
+        <p class="text-muted mb-0">No se encontraron visitas registradas con los filtros actuales.</p>
       </div>
 
-      <div class="table-responsive" *ngIf="!isLoading && filteredCases.length > 0">
+      <div class="table-responsive" *ngIf="!isLoading && filteredVisits.length > 0">
         <table class="table table-hover table-striped align-middle mb-0">
           <thead class="table-light">
             <tr>
               <th scope="col" class="px-4">ID</th>
-              <th scope="col">N° Cliente</th>
               <th scope="col">Cliente</th>
-              <th scope="col">Portafolio</th>
-              <th scope="col">Oficina</th>
-              <th scope="col">Estatus</th>
+              <th scope="col">Fecha</th>
+              <th scope="col">Acción / Resultado</th>
+              <th scope="col">Promesa</th>
+              <th scope="col" class="text-end px-4">Acciones</th>
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let c of filteredCases">
-              <td class="px-4 fw-bold text-secondary">#{{ c.id }}</td>
-              <td>{{ c.clientNumber }}</td>
-              <td>{{ c.clientName }}</td>
-              <td><span class="badge bg-light text-dark border">{{ c.portfolioCode }}</span></td>
-              <td>{{ c.officeName }}</td>
-              <td><span class="badge bg-info text-dark">{{ c.status }}</span></td>
+            <tr *ngFor="let v of filteredVisits">
+              <td class="px-4 fw-bold text-secondary">#{{ v.id }}</td>
+              <td>
+                <div class="fw-semibold">{{ v.clientName || ('Cliente #' + v.clientId) }}</div>
+                <small class="text-muted" *ngIf="v.clientNumber">N° {{ v.clientNumber }} · {{ v.portfolioCode }}</small>
+              </td>
+              <td>{{ v.visitedAt | date:'medium' }}</td>
+              <td>
+                <span class="badge bg-info text-dark" *ngIf="v.result; else sinResultado">
+                  {{ v.result.code }} - {{ v.result.description }}
+                </span>
+                <ng-template #sinResultado>
+                  <span class="badge bg-secondary">Registrada</span>
+                </ng-template>
+              </td>
+              <td>
+                <span *ngIf="v.promiseAmount; else sinPromesa" class="fw-semibold text-success">
+                  ${{ v.promiseAmount | number:'1.2-2' }}
+                </span>
+                <ng-template #sinPromesa>
+                  <span class="text-muted small">Sin promesa</span>
+                </ng-template>
+              </td>
+              <td class="text-end px-4">
+                <button class="btn btn-sm btn-primary" (click)="verDetalle(v.id)">
+                  Ver Detalle
+                </button>
+              </td>
             </tr>
           </tbody>
         </table>

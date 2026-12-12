@@ -1,10 +1,17 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { forkJoin, catchError, of } from 'rxjs';
+import { VisitService, VisitDetailDTO } from '../../../core/services/visit/visit';
 import { ClientCaseService } from '../../../core/services/client-case/client-case.service';
 import { AuthService } from '../../../core/services/auth/auth';
-import { ClientCase } from '../../../core/models/client-case.model';
+
+export interface VisitGridRow extends VisitDetailDTO {
+  clientName?: string;
+  clientNumber?: string;
+  portfolioCode?: string;
+}
 
 @Component({
   selector: 'app-visit-grid',
@@ -14,45 +21,68 @@ import { ClientCase } from '../../../core/models/client-case.model';
   styleUrl: './visit-grid.scss'
 })
 export class VisitGrid implements OnInit {
+  private visitService = inject(VisitService);
   private clientCaseService = inject(ClientCaseService);
   private authService = inject(AuthService);
   private router = inject(Router);
+  private cdr = inject(ChangeDetectorRef);
 
-  cases: ClientCase[] = [];
-  filteredCases: ClientCase[] = [];
+  visits: VisitGridRow[] = [];
+  filteredVisits: VisitGridRow[] = [];
 
   isLoading = true;
   startDate = '';
   endDate = '';
 
   ngOnInit() {
-    this.cargarCasos();
+    this.cargarVisitas();
   }
 
-  cargarCasos() {
+  cargarVisitas() {
     this.isLoading = true;
-    this.clientCaseService.getAllClientCases().subscribe({
-      next: (data) => {
-        this.cases = data;
-        this.filteredCases = data;
+    this.cdr.detectChanges();
+
+    forkJoin({
+      visits: this.visitService.getSequentialVisits(),
+      cases: this.clientCaseService.getAllClientCases().pipe(catchError(() => of([])))
+    }).subscribe({
+      next: ({ visits, cases }) => {
+        const casesById = new Map(cases.map(c => [c.id, c]));
+
+        const enriched = visits
+          .map((v): VisitGridRow => {
+            const matchedCase = v.caseId ? casesById.get(v.caseId) : undefined;
+            return {
+              ...v,
+              clientName: matchedCase?.clientName,
+              clientNumber: matchedCase?.clientNumber,
+              portfolioCode: matchedCase?.portfolioCode
+            };
+          })
+          .sort((a, b) => b.id - a.id);
+
+        this.visits = enriched;
+        this.filteredVisits = enriched;
         this.isLoading = false;
+        this.cdr.detectChanges();
       },
       error: (err) => {
-        console.error('Error al cargar casos:', err);
+        console.error('Error al cargar historial de visitas:', err);
         this.isLoading = false;
+        this.cdr.detectChanges();
       }
     });
   }
 
   aplicarFiltros() {
-    this.filteredCases = this.cases.filter(c => {
-      if (!c.assignedAt) return !this.startDate && !this.endDate;
-      const itemTime = new Date(c.assignedAt).getTime();
+    this.filteredVisits = this.visits.filter(v => {
+      if (!v.visitedAt) return !this.startDate && !this.endDate;
+      const visitTime = new Date(v.visitedAt).getTime();
 
-      if (this.startDate && itemTime < new Date(this.startDate + 'T00:00:00').getTime()) {
+      if (this.startDate && visitTime < new Date(this.startDate + 'T00:00:00').getTime()) {
         return false;
       }
-      if (this.endDate && itemTime > new Date(this.endDate + 'T23:59:59').getTime()) {
+      if (this.endDate && visitTime > new Date(this.endDate + 'T23:59:59').getTime()) {
         return false;
       }
       return true;
@@ -62,7 +92,13 @@ export class VisitGrid implements OnInit {
   limpiarFiltros() {
     this.startDate = '';
     this.endDate = '';
-    this.filteredCases = this.cases;
+    this.filteredVisits = this.visits;
+  }
+
+  verDetalle(id: number | undefined) {
+    if (id) {
+      this.router.navigate(['/admin/visita', id]);
+    }
   }
 
   irAAsignacion() {
