@@ -6,31 +6,48 @@
 </nav>
 
 <div class="container mt-4 mb-5">
-  <div *ngIf="successMessage" class="alert alert-success">{{ successMessage }}</div>
-  <div *ngIf="errorMessage" class="alert alert-danger">{{ errorMessage }}</div>
-
-  <div *ngIf="importErrors.length > 0" class="alert alert-warning">
-    <strong>Advertencias durante la importación:</strong>
-    <ul class="mb-0 mt-1">
-      <li *ngFor="let err of importErrors">{{ err | json }}</li>
-    </ul>
+  <div *ngIf="successMessage" class="alert alert-success alert-dismissible fade show">
+    {{ successMessage }}
+  </div>
+  <div *ngIf="errorMessage" class="alert alert-danger">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <span><strong>Atención:</strong> {{ errorMessage }}</span>
+      <button
+        *ngIf="csvRows.length > 0"
+        type="button"
+        class="btn btn-sm btn-danger fw-semibold"
+        (click)="abrirModalCsv()">
+        Ver CSV Visual con Errores ({{ condensedErrorGroups.length }} tipos)
+      </button>
+    </div>
   </div>
 
-  <!-- SECCIÓN 1: IMPORTAR ARCHIVO -->
+  <!-- 1. IMPORTACIÓN DE ARCHIVO CSV -->
   <div class="card shadow-sm mb-4">
-    <div class="card-header bg-primary text-white fw-bold">
-      1. Importar Clientes desde Archivo (CSV / Excel)
+    <div class="card-header bg-primary text-white fw-bold d-flex justify-content-between align-items-center">
+      <span>1. Importar Archivo de Clientes (CSV)</span>
+      <button
+        *ngIf="csvRows.length > 0"
+        type="button"
+        class="btn btn-sm btn-light text-primary fw-semibold"
+        (click)="abrirModalCsv()">
+        Inspeccionar CSV ({{ csvRows.length }} filas)
+      </button>
     </div>
     <div class="card-body">
       <div class="row g-3 align-items-end">
         <div class="col-md-8">
-          <label class="form-label fw-semibold">Seleccionar archivo (.csv, .xlsx, .xls)</label>
-          <input class="form-control" type="file" accept=".csv,.xlsx,.xls" (change)="onFileSelected($event)">
+          <label class="form-label fw-semibold">Selecciona el archivo .csv</label>
+          <input
+            type="file"
+            class="form-control"
+            accept=".csv"
+            (change)="onFileSelected($event)">
         </div>
-        <div class="col-md-4">
+        <div class="col-md-4 d-flex gap-2">
           <button
             type="button"
-            class="btn btn-success w-100 fw-bold"
+            class="btn btn-primary flex-grow-1 fw-bold"
             [disabled]="!selectedFile || isImporting"
             (click)="onImportFile()">
             <span *ngIf="isImporting" class="spinner-border spinner-border-sm me-2"></span>
@@ -38,66 +55,114 @@
           </button>
         </div>
       </div>
+
+      <!-- Resumen condensado rápido debajo del input si hubo errores -->
+      <div *ngIf="condensedErrorGroups.length > 0" class="mt-3 pt-3 border-top">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="fw-bold text-secondary small">
+            Resumen condensado de errores ({{ rawImportErrors.length }} incidencias agrupadas en {{ condensedErrorGroups.length }} causas):
+          </span>
+          <button type="button" class="btn btn-link btn-sm p-0 fw-semibold" (click)="abrirModalCsv()">
+            Abrir cuadrícula visual completa &rarr;
+          </button>
+        </div>
+
+        <div class="d-flex flex-column gap-2">
+          <div
+            *ngFor="let g of condensedErrorGroups"
+            class="p-2 rounded border-start border-4 d-flex justify-content-between align-items-center flex-wrap gap-2"
+            [style.background-color]="g.palette.bg"
+            [style.border-color]="g.palette.border"
+            [style.color]="g.palette.text">
+            <div>
+              <span
+                class="badge me-2"
+                [style.background-color]="g.palette.badgeBg"
+                [style.color]="g.palette.badgeText">
+                Columna: {{ g.column }}
+              </span>
+              <span class="fw-semibold">{{ g.reason }}</span>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+              <span class="badge bg-dark">{{ g.count }} {{ g.count === 1 ? 'fila' : 'filas' }}</span>
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-dark py-0 px-2"
+                (click)="toggleErrorGroupFilter(g.key); abrirModalCsv()">
+                Ver filas
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
-  <!-- SECCIÓN 2: ASIGNAR CASOS PENDIENTES A UN AGENTE -->
-  <div class="card shadow-sm mb-4">
-    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-      <h6 class="mb-0 fw-bold text-secondary">2. Casos Sin Asignar ({{ unassignedCases.length }})</h6>
-      <button type="button" class="btn btn-outline-secondary btn-sm" (click)="cargarCasosSinAsignar()">
-        Actualizar Lista
-      </button>
+  <!-- 2. CASOS SIN ASIGNAR -->
+  <div class="card shadow-sm">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <div>
+        <h5 class="mb-0 text-secondary">2. Casos Pendientes de Asignación</h5>
+        <small class="text-muted">Selecciona los casos y especifica el ID del agente responsable</small>
+      </div>
+      <span class="badge bg-secondary rounded-pill">{{ unassignedCases.length }} pendientes</span>
     </div>
 
     <div class="card-body">
-      <div class="row g-3 align-items-end mb-3">
-        <div class="col-md-4">
-          <label class="form-label fw-semibold">ID del Agente (userId)</label>
-          <input type="number" class="form-control" placeholder="Ej. 3" [(ngModel)]="targetUserId">
+      <div class="row g-3 align-items-end mb-3 bg-light p-3 rounded border">
+        <div class="col-md-5">
+          <label class="form-label fw-bold small text-secondary mb-1">ID del Agente (User ID):</label>
+          <input
+            type="number"
+            class="form-control"
+            placeholder="Ej. 2"
+            [(ngModel)]="targetUserId">
         </div>
-        <div class="col-md-4">
+        <div class="col-md-7 d-flex gap-2 justify-content-md-end">
           <button
             type="button"
-            class="btn btn-primary w-100 fw-bold"
-            [disabled]="isAssigning || selectedCaseIds.size === 0 || !targetUserId"
+            class="btn btn-success fw-bold px-4"
+            [disabled]="isAssigning || !targetUserId || selectedCaseIds.size === 0"
             (click)="onAssignSelected()">
             <span *ngIf="isAssigning" class="spinner-border spinner-border-sm me-2"></span>
             Asignar Seleccionados ({{ selectedCaseIds.size }})
+          </button>
+          <button type="button" class="btn btn-outline-secondary" (click)="cargarCasosSinAsignar()">
+            Actualizar
           </button>
         </div>
       </div>
 
       <div *ngIf="isLoadingCases" class="text-center py-4">
         <div class="spinner-border text-primary" role="status"></div>
+        <p class="mt-2 text-muted mb-0">Cargando casos sin asignar...</p>
       </div>
 
-      <div *ngIf="!isLoadingCases && unassignedCases.length === 0" class="text-center text-muted py-4">
-        No hay casos pendientes por asignar.
+      <div *ngIf="!isLoadingCases && unassignedCases.length === 0" class="text-center py-4">
+        <p class="text-muted mb-0">No hay casos pendientes por asignar.</p>
       </div>
 
       <div class="table-responsive" *ngIf="!isLoadingCases && unassignedCases.length > 0">
-        <table class="table table-hover table-sm align-middle mb-0">
+        <table class="table table-hover align-middle mb-0">
           <thead class="table-light">
             <tr>
               <th style="width: 40px;">
                 <input
                   type="checkbox"
                   class="form-check-input"
-                  [checked]="selectedCaseIds.size === unassignedCases.length"
+                  [checked]="selectedCaseIds.size === unassignedCases.length && unassignedCases.length > 0"
                   (change)="toggleAll($any($event.target).checked)">
               </th>
               <th>ID Caso</th>
               <th>N° Cliente</th>
-              <th>Nombre</th>
+              <th>Cliente</th>
               <th>Portafolio</th>
               <th>Oficina</th>
-              <th>Estatus</th>
-              <th class="text-end">Detalle</th>
+              <th class="text-end">Domicilio</th>
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let c of unassignedCases" [class.table-active]="inspectedCase?.id === c.id">
+            <tr *ngFor="let c of unassignedCases">
               <td>
                 <input
                   type="checkbox"
@@ -105,17 +170,13 @@
                   [checked]="selectedCaseIds.has(c.id)"
                   (change)="toggleCaseSelection(c.id, $any($event.target).checked)">
               </td>
-              <td class="fw-bold">#{{ c.id }}</td>
+              <td class="fw-bold text-secondary">#{{ c.id }}</td>
               <td>{{ c.clientNumber }}</td>
-              <td>{{ c.clientName }}</td>
+              <td class="fw-semibold">{{ c.clientName }}</td>
               <td><span class="badge bg-light text-dark border">{{ c.portfolioCode }}</span></td>
-              <td>{{ c.officeName || 'Sin despacho' }}</td>
-              <td><span class="badge bg-warning text-dark">{{ c.status }}</span></td>
+              <td>{{ c.officeName }}</td>
               <td class="text-end">
-                <button
-                  type="button"
-                  class="btn btn-outline-primary btn-sm"
-                  (click)="verDomicilioCaso(c.id)">
+                <button type="button" class="btn btn-sm btn-outline-primary" (click)="verDomicilioCaso(c.id)">
                   Ver domicilio
                 </button>
               </td>
@@ -123,67 +184,211 @@
           </tbody>
         </table>
       </div>
-    </div>
-  </div>
 
-  <!-- SECCIÓN 3: ZONA DE SOLO LECTURA - DOMICILIO REGISTRADO -->
-  <div class="card shadow-sm" *ngIf="isLoadingDetail || inspectedCase || addressErrorMessage">
-    <div class="card-header bg-light d-flex justify-content-between align-items-center">
-      <h6 class="mb-0 fw-bold text-primary">Domicilio registrado</h6>
-      <span *ngIf="inspectedCase" class="badge bg-secondary">
-        Caso #{{ inspectedCase.id }} · Cliente {{ inspectedCase.clientNumber }}
-      </span>
-    </div>
-
-    <div class="card-body">
-      <div *ngIf="isLoadingDetail" class="text-center py-3">
-        <div class="spinner-border spinner-border-sm text-primary me-2" role="status"></div>
-        <span class="text-muted">Consultando domicilio del cliente...</span>
-      </div>
-
-      <div *ngIf="!isLoadingDetail && addressErrorMessage" class="alert alert-warning mb-0">
+      <div *ngIf="isLoadingDetail" class="mt-3 text-muted small">Consultando domicilio...</div>
+      <div *ngIf="addressErrorMessage" class="alert alert-warning mt-3 mb-0 py-2 small">
         {{ addressErrorMessage }}
       </div>
+      <div *ngIf="inspectedCase?.address as dir" class="alert alert-info mt-3 mb-0">
+        <strong>Domicilio de {{ inspectedCase?.clientName }}:</strong>
+        {{ dir.street }}, Col. {{ dir.locality }}, {{ dir.municipality }}, {{ dir.state }}, CP {{ dir.postalCode }}
+      </div>
+    </div>
+  </div>
+</div>
 
-      <div *ngIf="!isLoadingDetail && inspectedCase">
-        <div class="row g-3 mb-3 pb-2 border-bottom">
-          <div class="col-md-6">
-            <label class="text-muted small d-block">Cliente</label>
-            <span class="fw-semibold">{{ inspectedCase.clientName }}</span>
-          </div>
-          <div class="col-md-3">
-            <label class="text-muted small d-block">Portafolio</label>
-            <span class="fw-semibold">{{ inspectedCase.portfolioCode }}</span>
-          </div>
-          <div class="col-md-3">
-            <label class="text-muted small d-block">Despacho</label>
-            <span class="fw-semibold">{{ inspectedCase.officeName || 'Sin despacho' }}</span>
-          </div>
+<!-- ======================================================================= -->
+<!-- VENTANA MODAL: INSPECCIÓN VISUAL DEL CSV CON ERRORES CODIFICADOS POR COLOR -->
+<!-- ======================================================================= -->
+<div class="csv-modal-backdrop" *ngIf="showCsvModal" (click)="cerrarModalCsv()">
+  <div class="csv-modal-dialog shadow-lg" (click)="$event.stopPropagation()">
+    <!-- Cabecera de la ventana -->
+    <div class="csv-modal-header bg-dark text-white px-4 py-3 d-flex justify-content-between align-items-center">
+      <div>
+        <h5 class="mb-0 fw-bold">
+          Visor de CSV Cargado: <span class="text-info">{{ selectedFile?.name }}</span>
+        </h5>
+        <small class="text-light opacity-75">
+          {{ csvRows.length }} filas de datos · {{ totalErroneousRowsCount }} fila(s) con error · {{ condensedErrorGroups.length }} tipo(s) de error
+        </small>
+      </div>
+      <button type="button" class="btn-close btn-close-white" aria-label="Cerrar" (click)="cerrarModalCsv()"></button>
+    </div>
+
+    <!-- Cuerpo de la ventana -->
+    <div class="csv-modal-body p-4">
+      <!-- Aviso de codificación si se detectó Windows-1252/ANSI -->
+      <div *ngIf="encodingWarning" class="alert alert-warning py-2 small mb-3">
+        <strong>Nota de codificación:</strong> El archivo original no está guardado en <strong>UTF-8</strong> (contiene caracteres como <code>NÓMINA</code> en formato ANSI/Latin-1). Guárdalo como <em>CSV UTF-8 (delimitado por comas)</em> en Excel antes de volver a subirlo.
+      </div>
+
+      <!-- Panel de Errores Condensados (Leyenda interactiva por color) -->
+      <div *ngIf="condensedErrorGroups.length > 0" class="mb-3">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="fw-bold text-secondary small text-uppercase">
+            Errores Condensados (haz clic en un error para filtrar o en una línea para saltar a ella)
+          </span>
+          <button
+            *ngIf="selectedErrorGroupKey"
+            type="button"
+            class="btn btn-sm btn-outline-secondary py-0"
+            (click)="selectedErrorGroupKey = null">
+            Quitar filtro de error
+          </button>
         </div>
 
-        <div class="row g-3">
-          <div class="col-md-6">
-            <label class="text-muted small d-block">Calle y número</label>
-            <span class="fw-semibold">{{ inspectedCase.address.street }}</span>
-          </div>
-          <div class="col-md-6">
-            <label class="text-muted small d-block">Colonia</label>
-            <span class="fw-semibold">{{ inspectedCase.address.locality || 'No especificada' }}</span>
-          </div>
-          <div class="col-md-4">
-            <label class="text-muted small d-block">Municipio</label>
-            <span class="fw-semibold">{{ inspectedCase.address.municipality || 'No especificado' }}</span>
-          </div>
-          <div class="col-md-4">
-            <label class="text-muted small d-block">Estado</label>
-            <span class="fw-semibold">{{ inspectedCase.address.state || 'No especificado' }}</span>
-          </div>
-          <div class="col-md-4">
-            <label class="text-muted small d-block">Código postal</label>
-            <span class="fw-semibold">{{ inspectedCase.address.postalCode || 'No especificado' }}</span>
+        <div class="row g-2">
+          <div class="col-md-6" *ngFor="let g of condensedErrorGroups">
+            <div
+              class="error-group-card p-2 rounded h-100"
+              [class.active-filter]="selectedErrorGroupKey === g.key"
+              [style.background-color]="g.palette.bg"
+              [style.border-left]="'5px solid ' + g.palette.border"
+              [style.color]="g.palette.text"
+              (click)="toggleErrorGroupFilter(g.key)">
+              <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                <div>
+                  <span
+                    class="badge me-1"
+                    [style.background-color]="g.palette.badgeBg"
+                    [style.color]="g.palette.badgeText">
+                    {{ g.column }}
+                  </span>
+                  <strong class="small">{{ g.reason }}</strong>
+                </div>
+                <span class="badge bg-dark rounded-pill">{{ g.count }}</span>
+              </div>
+
+              <!-- Chips con las líneas exactas donde ocurre este error -->
+              <div class="d-flex flex-wrap gap-1 mt-1" (click)="$event.stopPropagation()">
+                <button
+                  *ngFor="let lineNum of g.lines"
+                  type="button"
+                  class="btn btn-xs line-chip"
+                  [style.border-color]="g.palette.border"
+                  [style.color]="g.palette.text"
+                  (click)="irALineaCsv(lineNum, g.key)">
+                  L{{ lineNum }}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
+
+      <!-- Barra de herramientas del CSV -->
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 bg-light p-2 rounded border">
+        <div class="btn-group btn-group-sm" role="group">
+          <button
+            type="button"
+            class="btn"
+            [class.btn-dark]="csvFilterMode === 'ALL' && !selectedErrorGroupKey"
+            [class.btn-outline-dark]="csvFilterMode !== 'ALL' || selectedErrorGroupKey"
+            (click)="csvFilterMode = 'ALL'; selectedErrorGroupKey = null">
+            Todas las filas ({{ csvRows.length }})
+          </button>
+          <button
+            *ngIf="totalErroneousRowsCount > 0"
+            type="button"
+            class="btn"
+            [class.btn-danger]="csvFilterMode === 'ERRORS_ONLY' && !selectedErrorGroupKey"
+            [class.btn-outline-danger]="csvFilterMode !== 'ERRORS_ONLY' || selectedErrorGroupKey"
+            (click)="csvFilterMode = 'ERRORS_ONLY'; selectedErrorGroupKey = null">
+            Solo filas con error ({{ totalErroneousRowsCount }})
+          </button>
+        </div>
+
+        <div class="input-group input-group-sm" style="max-width: 280px;">
+          <span class="input-group-text">Buscar</span>
+          <input
+            type="text"
+            class="form-control"
+            placeholder="Línea, cliente, portafolio..."
+            [(ngModel)]="csvSearchTerm">
+          <button
+            *ngIf="csvSearchTerm"
+            type="button"
+            class="btn btn-outline-secondary"
+            (click)="csvSearchTerm = ''">
+            &times;
+          </button>
+        </div>
+      </div>
+
+      <!-- Cuadrícula Visual del CSV -->
+      <div class="csv-grid-wrapper border rounded">
+        <table class="table table-sm table-bordered mb-0 csv-visual-table">
+          <thead>
+            <tr>
+              <th class="sticky-col text-center bg-light text-muted" style="width: 75px;">Línea</th>
+              <th
+                *ngFor="let h of csvHeaders"
+                [class.col-has-error]="getColumnErrorCount(h) > 0">
+                <div class="d-flex justify-content-between align-items-center gap-2">
+                  <span>{{ h }}</span>
+                  <span
+                    *ngIf="getColumnErrorCount(h) > 0"
+                    class="badge bg-danger rounded-pill"
+                    title="Errores en esta columna">
+                    {{ getColumnErrorCount(h) }}
+                  </span>
+                </div>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              *ngFor="let row of filteredCsvRows"
+              [id]="'csv-row-' + row.lineNumber"
+              [class.csv-row-error]="row.errors.length > 0"
+              [class.csv-row-flash]="highlightedLine === row.lineNumber">
+              <!-- Número de línea exacto del archivo -->
+              <td
+                class="sticky-col text-center fw-bold"
+                [style.background-color]="row.errors.length > 0 ? row.errors[0].palette.bg : '#f8f9fa'"
+                [style.color]="row.errors.length > 0 ? row.errors[0].palette.text : '#6c757d'"
+                [style.border-left]="row.errors.length > 0 ? '4px solid ' + row.errors[0].palette.border : ''">
+                #{{ row.lineNumber }}
+              </td>
+
+              <!-- Celdas dinámicas -->
+              <td
+                *ngFor="let h of csvHeaders"
+                [ngStyle]="getCellErrors(row.lineNumber, h).length > 0 ? {
+                  'background-color': getCellErrors(row.lineNumber, h)[0].palette.bg,
+                  'color': getCellErrors(row.lineNumber, h)[0].palette.text,
+                  'box-shadow': 'inset 0 0 0 2px ' + getCellErrors(row.lineNumber, h)[0].palette.border
+                } : {}"
+                [title]="getCellErrors(row.lineNumber, h).length > 0 ? getCellErrors(row.lineNumber, h)[0].reason : ''">
+                <div class="fw-semibold">{{ row.cells[h] || '—' }}</div>
+                <div
+                  *ngFor="let cellErr of getCellErrors(row.lineNumber, h)"
+                  class="cell-error-note mt-1"
+                  [style.background-color]="cellErr.palette.badgeBg"
+                  [style.color]="cellErr.palette.badgeText">
+                  {{ cellErr.reason }}
+                </div>
+              </td>
+            </tr>
+
+            <tr *ngIf="filteredCsvRows.length === 0">
+              <td [attr.colspan]="csvHeaders.length + 1" class="text-center py-4 text-muted">
+                No hay filas que coincidan con el filtro actual.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Pie de la ventana -->
+    <div class="csv-modal-footer bg-light px-4 py-2 border-top d-flex justify-content-between align-items-center">
+      <small class="text-muted">
+        Línea #1 corresponde a los encabezados del archivo.
+      </small>
+      <button type="button" class="btn btn-secondary btn-sm px-4" (click)="cerrarModalCsv()">
+        Cerrar Visor
+      </button>
     </div>
   </div>
 </div>
