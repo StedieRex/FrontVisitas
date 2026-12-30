@@ -4,6 +4,7 @@ import { Observable, map } from 'rxjs';
 import { environment } from '../../../../environments/environment';
 import { ApiResponse } from '../../models/auth.model';
 import {
+  Agent,
   ClientCase,
   ClientCaseDetail,
   Office,
@@ -77,8 +78,14 @@ export class ClientCaseService {
       .pipe(map(res => res.data));
   }
   getClientDataByCaseId(caseId: number): Observable<ClientCaseDetail> {
-  return this.http
-    .get<ApiResponse<ClientCaseDetail>>(`${this.apiUrl}/clients/cases/${caseId}`)
-    .pipe(map(res => res.data));
-}
+    return this.http
+      .get<ApiResponse<ClientCaseDetail>>(`${this.apiUrl}/clients/cases/${caseId}`)
+      .pipe(map(res => res.data));
+  }
+
+  getAgents(): Observable<Agent[]> {
+    return this.http
+      .get<ApiResponse<Agent[]>>(`${this.apiUrl}/agents`)
+      .pipe(map(res => res.data));
+  }
 }

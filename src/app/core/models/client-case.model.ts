@@ -105,3 +105,8 @@ export interface CsvVisualRow {
   cells: Record<string, string>;
   errors: Array<CsvImportError & { palette: ErrorColorPalette; groupKey: string }>;
 }
+
+export interface Agent {
+  id: number;
+  name: string;
+}

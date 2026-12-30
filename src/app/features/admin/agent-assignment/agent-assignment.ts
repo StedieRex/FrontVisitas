@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ClientCaseService } from '../../../core/services/client-case/client-case.service';
 import {
+  Agent,
   ClientCase,
   ClientCaseDetail,
   CsvImportError,
@@ -65,8 +66,38 @@ export class AgentAssignment implements OnInit {
   highlightedLine: number | null = null;
   encodingWarning = false;
 
+  agents: Agent[] = [];
+  isLoadingAgents = false;
+  agentsErrorMessage = '';
+
   ngOnInit() {
+    this.cargarAgentes();
     this.cargarCasosSinAsignar();
+  }
+
+  cargarAgentes() {
+    this.isLoadingAgents = true;
+    this.agentsErrorMessage = '';
+    this.cdr.detectChanges();
+
+    this.clientCaseService.getAgents().subscribe({
+      next: (agents) => {
+        this.agents = Array.isArray(agents) ? agents : [];
+        this.isLoadingAgents = false;
+
+        if (this.targetUserId !== null && !this.agents.some(a => a.id === this.targetUserId)) {
+          this.targetUserId = null;
+        }
+        this.cdr.detectChanges();
+      },
+      error: (err) => {
+        console.error('Error al cargar agentes:', err);
+        this.isLoadingAgents = false;
+        this.agentsErrorMessage =
+          err.error?.message || 'No se pudo cargar la lista de agentes disponibles.';
+        this.cdr.detectChanges();
+      }
+    });
   }
 
   cargarCasosSinAsignar() {
@@ -431,22 +462,28 @@ export class AgentAssignment implements OnInit {
   }
 
   onAssignSelected() {
-    if (!this.targetUserId || this.selectedCaseIds.size === 0) {
-      this.errorMessage = 'Ingresa el ID del agente y selecciona al menos un caso pendiente.';
+    if (this.targetUserId === null || this.selectedCaseIds.size === 0) {
+      this.errorMessage = 'Selecciona un agente y al menos un caso pendiente.';
       return;
     }
+
+    const selectedAgentId = Number(this.targetUserId);
+    const selectedAgent = this.agents.find(a => a.id === selectedAgentId);
 
     this.isAssigning = true;
     this.errorMessage = '';
     this.successMessage = '';
 
     this.clientCaseService.assignClientsToUser({
-      userId: Number(this.targetUserId),
+      userId: selectedAgentId,
       clientPortfolioIds: Array.from(this.selectedCaseIds)
     }).subscribe({
       next: (res) => {
         this.isAssigning = false;
-        this.successMessage = `Se asignaron ${res.assigned} caso(s) al agente #${this.targetUserId}.`;
+        const agentLabel = selectedAgent
+          ? `${selectedAgent.name} (ID: ${selectedAgent.id})`
+          : `agente #${selectedAgentId}`;
+        this.successMessage = `Se asignaron ${res.assigned} caso(s) a ${agentLabel}.`;
         this.targetUserId = null;
         this.cargarCasosSinAsignar();
         this.cdr.detectChanges();
