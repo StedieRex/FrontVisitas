@@ -12,7 +12,7 @@
 
 <div class="container mt-4 mb-5">
 
-  <!-- Filtros de Búsqueda -->
+  <!-- Filtros de Búsqueda y Exportación Diaria -->
   <div class="card shadow-sm mb-4 border-0 bg-light">
     <div class="card-body">
       <div class="row align-items-end g-3">
@@ -25,10 +25,47 @@
           <input type="date" class="form-control" [(ngModel)]="endDate">
         </div>
         <div class="col-md-4 d-flex gap-2">
-          <button class="btn btn-primary fw-bold px-4" (click)="aplicarFiltros()">Filtrar</button>
-          <button class="btn btn-outline-secondary" (click)="limpiarFiltros()">Limpiar</button>
-          <button class="btn btn-outline-dark ms-auto" (click)="cargarVisitas()">Actualizar</button>
+          <button type="button" class="btn btn-primary fw-bold px-4" (click)="aplicarFiltros()">Filtrar</button>
+          <button type="button" class="btn btn-outline-secondary" (click)="limpiarFiltros()">Limpiar</button>
+          <button type="button" class="btn btn-outline-dark ms-auto" (click)="cargarVisitas()">Actualizar</button>
         </div>
+      </div>
+
+      <!-- Exportación diaria a Excel (.xlsx) -->
+      <div class="row align-items-end g-3 mt-2 pt-3 border-top">
+        <div class="col-md-4">
+          <label for="exportDate" class="form-label fw-bold text-success small mb-1">
+            Fecha a exportar a Excel (1 día):
+          </label>
+          <input
+            id="exportDate"
+            type="date"
+            class="form-control"
+            [(ngModel)]="exportDate"
+            [disabled]="isExporting">
+        </div>
+        <div class="col-md-4">
+          <button
+            type="button"
+            class="btn btn-success fw-bold w-100"
+            [disabled]="isExporting || !exportDate"
+            (click)="exportarExcel()">
+            <span *ngIf="isExporting" class="spinner-border spinner-border-sm me-2" role="status"></span>
+            {{ isExporting ? 'Generando Excel...' : 'Exportar Excel (.xlsx)' }}
+          </button>
+        </div>
+        <div class="col-md-4">
+          <small class="text-muted d-block">
+            Descarga el layout diario de 25 columnas (<code>visitas_{{ exportDate || 'YYYY-MM-DD' }}.xlsx</code>). Si no hay visitas ese día, incluye solo encabezados.
+          </small>
+        </div>
+      </div>
+
+      <div *ngIf="exportSuccessMessage" class="alert alert-success py-2 small mt-3 mb-0">
+        {{ exportSuccessMessage }}
+      </div>
+      <div *ngIf="exportErrorMessage" class="alert alert-danger py-2 small mt-3 mb-0">
+        {{ exportErrorMessage }}
       </div>
     </div>
   </div>

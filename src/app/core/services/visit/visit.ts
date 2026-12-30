@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpResponse } from '@angular/common/http';
 import { Observable, of, forkJoin, map, EMPTY, catchError, expand, toArray } from 'rxjs';
 import { environment } from '../../../../environments/environment';
 import { VisitListDTO } from '../../models/visit.model';
@@ -212,6 +212,16 @@ export class VisitService {
         );
       }),
       toArray()
+    );
+  }
+
+  exportVisitsByDate(date: string): Observable<HttpResponse<Blob>> {
+    return this.http.get(
+      `${this.baseUrl}/visits/export/date/${encodeURIComponent(date)}`,
+      {
+        responseType: 'blob',
+        observe: 'response'
+      }
     );
   }
 }
