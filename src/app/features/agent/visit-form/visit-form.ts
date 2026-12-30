@@ -7,6 +7,11 @@ import { AuthService } from '../../../core/services/auth/auth';
 import { ClientCaseService } from '../../../core/services/client-case/client-case.service';
 import { ClientCase, ClientCaseDetail } from '../../../core/models/client-case.model';
 
+interface SelectedPhoto {
+  file: File;
+  preview: string;
+}
+
 @Component({
   selector: 'app-visit-form',
   standalone: true,
@@ -15,24 +20,31 @@ import { ClientCase, ClientCaseDetail } from '../../../core/models/client-case.m
   styleUrl: './visit-form.scss'
 })
 export class VisitForm implements OnInit {
-  @ViewChild('fileInput') fileInput!: ElementRef;
+  @ViewChild('cameraInput') cameraInput!: ElementRef<HTMLInputElement>;
+  @ViewChild('galleryInput') galleryInput!: ElementRef<HTMLInputElement>;
+
   visitForm: FormGroup;
 
-  // Catálogos y Datos
-  availableAddresses: any[] = [];
+  // Límites según contrato POST /visits
+  readonly maxPhotos = 10;
+  readonly maxPhotoSizeBytes = 10 * 1024 * 1024; // 10 MB por fotografía
+  readonly maxTotalRequestBytes = 105 * 1024 * 1024; // 105 MB total
+  todayDate = '';
 
+  // Catálogos y Datos
   actionCodes: any[] = [];
   visitResults: any[] = [];
   noPaymentReasons: any[] = [];
   addressTypes: any[] = [];
   portfolios: any[] = [];
 
-  selectedFile: File | null = null;
+  // Fotografías (1 a 10)
+  selectedPhotos: SelectedPhoto[] = [];
+  photoErrorMessage = '';
+
   isSubmitting = false;
   successMessage = '';
   errorMessage = '';
-
-  photoPreview: string | null = null;
 
   private clientCaseService = inject(ClientCaseService);
   private cdr = inject(ChangeDetectorRef);
@@ -49,6 +61,8 @@ export class VisitForm implements OnInit {
     private authService: AuthService,
     private router: Router
   ) {
+    this.todayDate = this.getLocalTodayIso();
+
     this.visitForm = this.fb.group({
       clientId: ['', Validators.required],
       addressId: [''],
@@ -162,9 +176,13 @@ export class VisitForm implements OnInit {
 
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        // El backend permite máximo 7 decimales en latitud y longitud
+        const lat = Number(position.coords.latitude.toFixed(7));
+        const lng = Number(position.coords.longitude.toFixed(7));
+
         this.visitForm.patchValue({
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude
+          latitude: lat,
+          longitude: lng
         });
         this.cdr.detectChanges();
       },
@@ -187,6 +205,73 @@ export class VisitForm implements OnInit {
     );
   }
 
+  async onFileChange(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = ''; // Permite volver a capturar o elegir el mismo archivo
+
+    if (files.length === 0) {
+      return;
+    }
+
+    this.photoErrorMessage = '';
+    const errors: string[] = [];
+
+    for (const file of files) {
+      if (this.selectedPhotos.length >= this.maxPhotos) {
+        errors.push(`Se alcanzó el máximo de ${this.maxPhotos} fotografías por visita.`);
+        break;
+      }
+
+      if (file.size === 0) {
+        errors.push(`"${file.name}" está vacía.`);
+        continue;
+      }
+
+      if (file.size > this.maxPhotoSizeBytes) {
+        errors.push(`"${file.name}" supera el tamaño máximo de 10 MB.`);
+        continue;
+      }
+
+      const currentTotalBytes = this.selectedPhotos.reduce((acc, p) => acc + p.file.size, 0);
+      if (currentTotalBytes + file.size > this.maxTotalRequestBytes) {
+        errors.push(`Agregar "${file.name}" superaría el límite total de carga de la solicitud.`);
+        continue;
+      }
+
+      const validSignature = await this.hasValidImageSignature(file);
+      if (!validSignature) {
+        errors.push(`"${file.name}" debe ser un archivo JPG, PNG o WebP válido.`);
+        continue;
+      }
+
+      try {
+        const preview = await this.readAsDataUrl(file);
+        this.selectedPhotos.push({ file, preview });
+      } catch {
+        errors.push(`No se pudo leer la fotografía "${file.name}".`);
+      }
+    }
+
+    if (errors.length > 0) {
+      this.photoErrorMessage = errors.join(' ');
+    }
+    this.cdr.detectChanges();
+  }
+
+  quitarFoto(index: number) {
+    this.selectedPhotos.splice(index, 1);
+    this.photoErrorMessage = '';
+    this.cdr.detectChanges();
+  }
+
+  quitarTodasFotos() {
+    this.selectedPhotos = [];
+    this.photoErrorMessage = '';
+    this.resetFileInputs();
+    this.cdr.detectChanges();
+  }
+
   rellenadoRapido() {
     if (!this.visitForm.get('clientId')?.value && this.clients.length > 0) {
       const primerCliente = this.clients[0];
@@ -199,11 +284,9 @@ export class VisitForm implements OnInit {
 
     const manana = new Date(hoy);
     manana.setDate(manana.getDate() + 1);
-    const yyyy = manana.getFullYear();
-    const mm = String(manana.getMonth() + 1).padStart(2, '0');
-    const dd = String(manana.getDate()).padStart(2, '0');
-    const strManana = `${yyyy}-${mm}-${dd}`;
+    const strManana = this.formatLocalDateIso(manana);
 
+    // No modifica latitude, longitude ni selectedPhotos
     this.visitForm.patchValue({
       visitDate: strHoy,
       addressTypeId: this.addressTypes.length > 0 ? this.addressTypes[0].id : '',
@@ -219,7 +302,7 @@ export class VisitForm implements OnInit {
       businessActivity: 'Comercio General / Abarrotes',
       isOperating: 'SI',
       additionalContactName: 'Contacto de Prueba',
-      additionalContactPhone: '2221234567',
+      additionalContactPhone: '222 123 4567',
       additionalContactEmail: 'prueba@correo.com'
     });
     this.cdr.detectChanges();
@@ -228,26 +311,122 @@ export class VisitForm implements OnInit {
   onSubmit() {
     this.errorMessage = '';
     this.successMessage = '';
+    this.todayDate = this.getLocalTodayIso();
 
     if (this.visitForm.invalid) {
       this.visitForm.markAllAsTouched();
-      this.errorMessage = 'Completa los campos obligatorios marcados antes de registrar la visita.';
+      this.mostrarError('Completa todos los campos obligatorios antes de registrar la visita.');
       return;
     }
 
     const formValues = this.visitForm.getRawValue();
-    const hasAmount = formValues.promiseAmount !== null && formValues.promiseAmount !== '' && Number(formValues.promiseAmount) > 0;
-    const hasDate = Boolean(formValues.promiseDate);
+    const comments = String(formValues.comments ?? '').trim();
+    const propertyDescription = String(formValues.propertyDescription ?? '').trim();
 
-    // Regla del endpoint: promiseAmount y promisedDate deben venir juntos
-    if ((hasAmount && !hasDate) || (!hasAmount && hasDate)) {
-      this.errorMessage = 'Debe indicar tanto el importe como la fecha de la promesa de pago.';
+    if (!comments) {
+      this.mostrarError('Los comentarios son obligatorios.');
       return;
     }
 
-    if (formValues.promiseAmount !== null && formValues.promiseAmount !== '' && Number(formValues.promiseAmount) <= 0) {
-      this.errorMessage = 'El importe de la promesa debe ser mayor a cero.';
+    if (!propertyDescription) {
+      this.mostrarError('La descripción del inmueble es obligatoria.');
       return;
+    }
+
+    // Validación de latitud y longitud (están deshabilitadas en el FormGroup, por eso se validan aquí)
+    if (formValues.latitude === '' || formValues.latitude === null || formValues.longitude === '' || formValues.longitude === null) {
+      this.mostrarError('Debes capturar las coordenadas GPS (latitud y longitud) antes de registrar la visita.');
+      return;
+    }
+
+    const lat = Number(formValues.latitude);
+    const lng = Number(formValues.longitude);
+
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+      this.mostrarError('La latitud debe estar entre -90 y 90.');
+      return;
+    }
+
+    if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+      this.mostrarError('La longitud debe estar entre -180 y 180.');
+      return;
+    }
+
+    // Validación de fotografías (1 a 10 obligatorias)
+    if (this.selectedPhotos.length === 0) {
+      this.mostrarError('Debe adjuntar al menos una fotografía (JPG, PNG o WebP).');
+      return;
+    }
+
+    if (this.selectedPhotos.length > this.maxPhotos) {
+      this.mostrarError(`La visita permite máximo ${this.maxPhotos} fotografías.`);
+      return;
+    }
+
+    // Validación de contacto adicional (opcional)
+    const contactName = String(formValues.additionalContactName ?? '').trim();
+    const contactPhone = String(formValues.additionalContactPhone ?? '').trim();
+    const contactEmail = String(formValues.additionalContactEmail ?? '').trim();
+
+    if (contactName.length > 255) {
+      this.mostrarError('El nombre del contacto adicional no puede exceder 255 caracteres.');
+      return;
+    }
+
+    if (contactPhone) {
+      if (contactPhone.length > 20) {
+        this.mostrarError('El teléfono del contacto adicional no puede exceder 20 caracteres.');
+        return;
+      }
+      const phoneRegex = /^(?=.*\d)[0-9+\-()\s]{1,20}$/;
+      if (!phoneRegex.test(contactPhone)) {
+        this.mostrarError('El teléfono del contacto adicional solo admite dígitos, espacios, +, -, ( y ), con al menos un dígito.');
+        return;
+      }
+    }
+
+    if (contactEmail) {
+      if (contactEmail.length > 255) {
+        this.mostrarError('El correo del contacto adicional no puede exceder 255 caracteres.');
+        return;
+      }
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailRegex.test(contactEmail)) {
+        this.mostrarError('El correo del contacto adicional tiene un formato inválido.');
+        return;
+      }
+    }
+
+    // Validación de promesa de pago (promiseAmount y promiseDate juntos)
+    const rawAmountStr =
+      formValues.promiseAmount === null || formValues.promiseAmount === undefined
+        ? ''
+        : String(formValues.promiseAmount).trim();
+    const promiseDateStr = String(formValues.promiseDate ?? '').trim();
+    const hasAmount = rawAmountStr !== '';
+    const hasDate = promiseDateStr !== '';
+
+    if (hasAmount !== hasDate) {
+      this.mostrarError('Debe indicar el importe y la fecha de la promesa.');
+      return;
+    }
+
+    let promiseAmount: number | null = null;
+    if (hasAmount && hasDate) {
+      const parsedAmount = Number(rawAmountStr);
+      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+        this.mostrarError('El importe de la promesa debe ser mayor a cero.');
+        return;
+      }
+      if (!/^\d+(\.\d{1,2})?$/.test(rawAmountStr)) {
+        this.mostrarError('El importe de la promesa debe tener máximo dos decimales.');
+        return;
+      }
+      if (promiseDateStr < this.todayDate) {
+        this.mostrarError('La fecha de la promesa no puede ser anterior a hoy.');
+        return;
+      }
+      promiseAmount = parsedAmount;
     }
 
     this.isSubmitting = true;
@@ -255,29 +434,46 @@ export class VisitForm implements OnInit {
 
     const visitRequestDTO: CreateVisitRequest = {
       caseId: Number(formValues.clientId),
-      comments: formValues.comments.trim(),
-      propertyDescription: formValues.propertyDescription.trim(),
+      comments,
+      propertyDescription,
       isOperating: formValues.isOperating,
       resultId: Number(formValues.resultId),
       actionCodeId: Number(formValues.actionCodeId),
       noPaymentReasonId: formValues.noPaymentReasonId ? Number(formValues.noPaymentReasonId) : null,
-      attendedBy: formValues.attendedBy?.trim() || null,
-      kinship: formValues.kinship?.trim() || null,
-      businessActivity: formValues.businessActivity?.trim() || null,
-      promiseAmount: hasAmount ? Number(Number(formValues.promiseAmount).toFixed(2)) : null,
-      promisedDate: hasDate ? formValues.promiseDate : null
+      attendedBy: String(formValues.attendedBy ?? '').trim() || null,
+      kinship: String(formValues.kinship ?? '').trim() || null,
+      businessActivity: String(formValues.businessActivity ?? '').trim() || null,
+      latitude: Number(lat.toFixed(7)),
+      longitude: Number(lng.toFixed(7)),
+      addressTypeId: Number(formValues.addressTypeId),
+      additionalContactName: contactName || null,
+      additionalContactPhone: contactPhone || null,
+      additionalContactEmail: contactEmail || null,
+      promiseAmount,
+      promiseDate: hasDate ? promiseDateStr : null
     };
 
-    this.visitService.createVisit(visitRequestDTO).subscribe({
+    const photosToUpload = this.selectedPhotos.map(p => p.file);
+
+    this.visitService.createVisit(visitRequestDTO, photosToUpload).subscribe({
       next: (response) => {
         const detallePromesa = response?.promiseId ? ` (Promesa #${response.promiseId})` : '';
         this.finalizarFormulario(`¡Visita #${response.visitId} registrada exitosamente!${detallePromesa}`);
       },
       error: (err) => {
         this.isSubmitting = false;
-        this.errorMessage = err.error?.message || 'Hubo un error al registrar la visita.';
+        let mensaje = err.error?.message;
+        if (!mensaje) {
+          if (err.status === 413) {
+            mensaje = 'Una fotografía supera los 10 MB o la solicitud excede el límite permitido (105 MB).';
+          } else if (err.status === 415) {
+            mensaje = 'El servidor rechazó el formato de la solicitud (se requiere multipart/form-data).';
+          } else {
+            mensaje = 'Hubo un error al registrar la visita.';
+          }
+        }
+        this.mostrarError(mensaje);
         console.error('Error al guardar visita:', err);
-        this.cdr.detectChanges();
       }
     });
   }
@@ -288,50 +484,91 @@ export class VisitForm implements OnInit {
     });
   }
 
-  onFileChange(event: any) {
-    if (event.target.files && event.target.files.length > 0) {
-      const file = event.target.files[0];
-      this.selectedFile = file;
-
-      const reader = new FileReader();
-      reader.onload = (e: any) => {
-        this.photoPreview = e.target.result;
-        this.cdr.detectChanges();
-      };
-      reader.readAsDataURL(file);
-    }
+  private mostrarError(mensaje: string) {
+    this.errorMessage = mensaje;
+    this.cdr.detectChanges();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  quitarFoto() {
-    this.selectedFile = null;
-    this.photoPreview = null;
-    if (this.fileInput) {
-      this.fileInput.nativeElement.value = '';
-    }
+  private resetFileInputs() {
+    if (this.cameraInput?.nativeElement) this.cameraInput.nativeElement.value = '';
+    if (this.galleryInput?.nativeElement) this.galleryInput.nativeElement.value = '';
   }
 
   private finalizarFormulario(mensaje: string) {
     this.isSubmitting = false;
     this.successMessage = mensaje;
     this.errorMessage = '';
+    this.photoErrorMessage = '';
     this.visitForm.reset({
       isOperating: 'SI'
     });
     this.selectedClient = null;
     this.selectedCaseDetail = null;
     this.addressErrorMessage = '';
-    this.selectedFile = null;
-    this.photoPreview = null;
-    this.availableAddresses = [];
-    if (this.fileInput) this.fileInput.nativeElement.value = '';
+    this.selectedPhotos = [];
+    this.resetFileInputs();
 
-    // Recargamos los casos asignados para reflejar el cambio de estado a VISITED
+    // Recarga los casos asignados para reflejar el cambio de estado a VISITED
     this.cargarDatos();
     this.cdr.detectChanges();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
 
     setTimeout(() => {
       this.successMessage = '';
       this.cdr.detectChanges();
     }, 5000);
+  }
+
+  private getLocalTodayIso(): string {
+    return this.formatLocalDateIso(new Date());
+  }
+
+  private formatLocalDateIso(date: Date): string {
+    const yyyy = date.getFullYear();
+    const mm = String(date.getMonth() + 1).padStart(2, '0');
+    const dd = String(date.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  }
+
+  private readAsDataUrl(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(new Error('Error al leer archivo'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // Verifica la firma binaria real (JPG, PNG o WebP), igual que el backend
+  private async hasValidImageSignature(file: File): Promise<boolean> {
+    try {
+      const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+      if (header.length < 12) return false;
+
+      const isJpg = header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff;
+      const isPng =
+        header[0] === 0x89 &&
+        header[1] === 0x50 &&
+        header[2] === 0x4e &&
+        header[3] === 0x47 &&
+        header[4] === 0x0d &&
+        header[5] === 0x0a &&
+        header[6] === 0x1a &&
+        header[7] === 0x0a;
+      const isWebp =
+        header[0] === 0x52 &&
+        header[1] === 0x49 &&
+        header[2] === 0x46 &&
+        header[3] === 0x46 &&
+        header[8] === 0x57 &&
+        header[9] === 0x45 &&
+        header[10] === 0x42 &&
+        header[11] === 0x50;
+
+      return isJpg || isPng || isWebp;
+    } catch {
+      return false;
+    }
   }
 }

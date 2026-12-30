@@ -30,8 +30,14 @@ export interface CreateVisitRequest {
   attendedBy?: string | null;
   kinship?: string | null;
   businessActivity?: string | null;
+  latitude: number;
+  longitude: number;
+  addressTypeId: number;
+  additionalContactName?: string | null;
+  additionalContactPhone?: string | null;
+  additionalContactEmail?: string | null;
   promiseAmount?: number | null;
-  promisedDate?: string | null;
+  promiseDate?: string | null;
 }
 
 export interface CreateVisitData {
@@ -146,9 +152,22 @@ export class VisitService {
     );
   }
 
-  createVisit(payload: CreateVisitRequest): Observable<CreateVisitData> {
+  createVisit(payload: CreateVisitRequest, photos: File[]): Observable<CreateVisitData> {
+    const formData = new FormData();
+
+    // La parte 'visit' debe llevar Content-Type: application/json explícito
+    const visitBlob = new Blob([JSON.stringify(payload)], {
+      type: 'application/json'
+    });
+    formData.append('visit', visitBlob);
+
+    photos.forEach((photo) => {
+      formData.append('photos', photo, photo.name);
+    });
+
+    // No definir Content-Type manualmente: el navegador genera el boundary de multipart/form-data
     return this.http
-      .post<ApiResponse<CreateVisitData>>(`${this.baseUrl}/visits`, payload)
+      .post<ApiResponse<CreateVisitData>>(`${this.baseUrl}/visits`, formData)
       .pipe(map(res => res.data));
   }
 
