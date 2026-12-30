@@ -50,6 +50,13 @@ export interface VisitCatalogSummary {
   description: string;
 }
 
+export interface VisitPhotoDTO {
+  id: number;
+  originalName: string;
+  mimeType: string;
+  size: number;
+}
+
 export interface VisitDetailDTO {
   id: number;
   caseId: number | null;
@@ -66,7 +73,14 @@ export interface VisitDetailDTO {
   result?: VisitCatalogSummary | null;
   noPaymentReason?: VisitCatalogSummary | null;
   promiseAmount?: number | null;
-  promisedDate?: string | null;
+  promiseDate?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  addressType?: VisitCatalogSummary | null;
+  additionalContactName?: string | null;
+  additionalContactPhone?: string | null;
+  additionalContactEmail?: string | null;
+  photos?: VisitPhotoDTO[] | null;
 }
 
 @Injectable({
@@ -155,7 +169,6 @@ export class VisitService {
   createVisit(payload: CreateVisitRequest, photos: File[]): Observable<CreateVisitData> {
     const formData = new FormData();
 
-    // La parte 'visit' debe llevar Content-Type: application/json explícito
     const visitBlob = new Blob([JSON.stringify(payload)], {
       type: 'application/json'
     });
@@ -165,7 +178,6 @@ export class VisitService {
       formData.append('photos', photo, photo.name);
     });
 
-    // No definir Content-Type manualmente: el navegador genera el boundary de multipart/form-data
     return this.http
       .post<ApiResponse<CreateVisitData>>(`${this.baseUrl}/visits`, formData)
       .pipe(map(res => res.data));
@@ -176,6 +188,12 @@ export class VisitService {
     return this.http
       .get<ApiResponse<VisitDetailDTO>>(`${this.baseUrl}/visits/id/${id}`)
       .pipe(map(res => res.data));
+  }
+
+  getVisitPhoto(photoId: number): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/visits/photos/${photoId}`, {
+      responseType: 'blob'
+    });
   }
 
   // Recorre secuencialmente los IDs 1..n hasta encontrar el primer 404
